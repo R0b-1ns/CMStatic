@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { renderHtmlForLanguage } from '../../src/services/siteGenerator';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { renderHtmlForLanguage, generateSite } from '../../src/services/siteGenerator';
 
 describe('renderHtmlForLanguage', () => {
   const content = {
@@ -32,5 +35,60 @@ describe('renderHtmlForLanguage', () => {
     const html = `<div data-edit-img="hero.image" style="height:200px;"></div>`;
     const result = renderHtmlForLanguage(html, content, 'en', 'fr');
     expect(result).toContain('background-image: url(assets/hero.jpg)');
+  });
+});
+
+describe('generateSite', () => {
+  let sourceDir: string;
+  let outParent: string;
+  let outDir: string;
+
+  beforeEach(async () => {
+    sourceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-src-'));
+    outParent = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-out-'));
+    outDir = path.join(outParent, 'dist');
+    await fs.writeFile(
+      path.join(sourceDir, 'index.html'),
+      `<html><body><h1 data-edit="hero.title">placeholder</h1></body></html>`,
+      'utf-8'
+    );
+  });
+
+  afterEach(async () => {
+    await fs.rm(sourceDir, { recursive: true, force: true });
+    await fs.rm(outParent, { recursive: true, force: true });
+  });
+
+  it('writes the default language at the output root and other languages in subfolders', async () => {
+    const content = { 'hero.title': { fr: 'Bienvenue', en: 'Welcome' } };
+    await generateSite({ sourceDir, outDir, content, languages: ['fr', 'en'], defaultLanguage: 'fr' });
+
+    const rootHtml = await fs.readFile(path.join(outDir, 'index.html'), 'utf-8');
+    expect(rootHtml).toContain('Bienvenue');
+
+    const enHtml = await fs.readFile(path.join(outDir, 'en', 'index.html'), 'utf-8');
+    expect(enHtml).toContain('Welcome');
+  });
+
+  it('injects a language switcher only when more than one language is configured', async () => {
+    await generateSite({
+      sourceDir,
+      outDir,
+      content: { 'hero.title': { fr: 'Bienvenue' } },
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+    });
+    const singleLangHtml = await fs.readFile(path.join(outDir, 'index.html'), 'utf-8');
+    expect(singleLangHtml).not.toContain('data-cmstatic-lang-switcher');
+
+    await generateSite({
+      sourceDir,
+      outDir,
+      content: { 'hero.title': { fr: 'Bienvenue', en: 'Welcome' } },
+      languages: ['fr', 'en'],
+      defaultLanguage: 'fr',
+    });
+    const multiLangHtml = await fs.readFile(path.join(outDir, 'index.html'), 'utf-8');
+    expect(multiLangHtml).toContain('data-cmstatic-lang-switcher');
   });
 });

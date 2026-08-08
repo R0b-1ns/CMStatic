@@ -49,4 +49,16 @@ describe('projectExists', () => {
     await writeConfig('le-basilic', sampleConfig, projectsRoot);
     expect(await projectExists('le-basilic', projectsRoot)).toBe(true);
   });
+
+  it('re-throws filesystem errors other than ENOENT', async () => {
+    // Create a regular file at a path, then try to access a subpath through it
+    // This causes ENOTDIR, which should be re-thrown (not swallowed as "doesn't exist")
+    const blockingFile = path.join(projectsRoot, 'blocking-file');
+    await fs.writeFile(blockingFile, 'content');
+
+    // Now try to access projectExists with a slug that would resolve through the file
+    // The slug 'blocking-file/subdir' would try to access blockingFile/subdir
+    // which fails with ENOTDIR (blocking-file is a file, not a directory)
+    await expect(projectExists('blocking-file/subdir', projectsRoot)).rejects.toThrow();
+  });
 });

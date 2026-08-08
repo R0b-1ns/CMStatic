@@ -10,8 +10,9 @@ export async function projectExists(slug: string, projectsRoot: string): Promise
   try {
     await fs.access(getProjectDir(slug, projectsRoot));
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
   }
 }
 

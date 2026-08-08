@@ -16,6 +16,13 @@ describe('scanHtml', () => {
     expect(result.content['hero.image']).toEqual({ shared: 'hero.jpg' });
   });
 
+  it('extracts an existing background-image url from a non-img data-edit-img element', () => {
+    const html = `<html><body><div data-edit-img="hero.bg" style="background-image: url(hero.jpg); height: 200px;"></div></body></html>`;
+    const result = scanHtml(html, 'fr');
+    expect(result.imageKeys).toEqual(['hero.bg']);
+    expect(result.content['hero.bg']).toEqual({ shared: 'hero.jpg' });
+  });
+
   it('handles multiple keys and trims whitespace from text', () => {
     const html = `
       <html><body>

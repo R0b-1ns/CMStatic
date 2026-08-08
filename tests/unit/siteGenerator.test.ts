@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import * as cheerio from 'cheerio';
 import { renderHtmlForLanguage, generateSite } from '../../src/services/siteGenerator';
 
 describe('renderHtmlForLanguage', () => {
@@ -34,7 +35,22 @@ describe('renderHtmlForLanguage', () => {
   it('sets background-image on non-img elements', () => {
     const html = `<div data-edit-img="hero.image" style="height:200px;"></div>`;
     const result = renderHtmlForLanguage(html, content, 'en', 'fr');
-    expect(result).toContain('background-image: url(assets/hero.jpg)');
+    const $ = cheerio.load(result);
+    expect($('div').attr('style')).toContain('background-image: url("assets/hero.jpg")');
+  });
+
+  it('leaves existing text untouched when the data-edit key has no entry at all in content', () => {
+    const html = `<h1 data-edit="missing.key">Original Text</h1>`;
+    const result = renderHtmlForLanguage(html, content, 'en', 'fr');
+    expect(result).toContain('Original Text');
+    expect(result).not.toContain('data-edit=');
+  });
+
+  it('leaves existing src untouched when the data-edit-img key has no entry at all in content', () => {
+    const html = `<img data-edit-img="missing.image" src="original.jpg" />`;
+    const result = renderHtmlForLanguage(html, content, 'en', 'fr');
+    expect(result).toContain('src="original.jpg"');
+    expect(result).not.toContain('data-edit-img');
   });
 });
 
@@ -90,5 +106,59 @@ describe('generateSite', () => {
     });
     const multiLangHtml = await fs.readFile(path.join(outDir, 'index.html'), 'utf-8');
     expect(multiLangHtml).toContain('data-cmstatic-lang-switcher');
+  });
+
+  it('copies assetsDir into outDir/assets/ exactly once, not per language', async () => {
+    const assetsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-assets-'));
+    try {
+      await fs.writeFile(path.join(assetsDir, 'logo.png'), 'fake-png-bytes', 'utf-8');
+
+      await generateSite({
+        sourceDir,
+        outDir,
+        content: { 'hero.title': { fr: 'Bienvenue', en: 'Welcome' } },
+        languages: ['fr', 'en'],
+        defaultLanguage: 'fr',
+        assetsDir,
+      });
+
+      const rootAsset = await fs.readFile(path.join(outDir, 'assets', 'logo.png'), 'utf-8');
+      expect(rootAsset).toBe('fake-png-bytes');
+
+      await expect(fs.access(path.join(outDir, 'en', 'assets', 'logo.png'))).rejects.toThrow();
+    } finally {
+      await fs.rm(assetsDir, { recursive: true, force: true });
+    }
+  });
+
+  it('points the language switcher on non-index pages at the corresponding page, not the home page', async () => {
+    await fs.writeFile(
+      path.join(sourceDir, 'about.html'),
+      `<html><body><h1 data-edit="about.title">placeholder</h1></body></html>`,
+      'utf-8'
+    );
+
+    await generateSite({
+      sourceDir,
+      outDir,
+      content: {
+        'hero.title': { fr: 'Bienvenue', en: 'Welcome' },
+        'about.title': { fr: 'A propos', en: 'About' },
+      },
+      languages: ['fr', 'en'],
+      defaultLanguage: 'fr',
+    });
+
+    const defaultAboutHtml = await fs.readFile(path.join(outDir, 'about.html'), 'utf-8');
+    const $default = cheerio.load(defaultAboutHtml);
+    expect($default('nav[data-cmstatic-lang-switcher] a[href="/about.html"]').length).toBe(1);
+    expect($default('nav[data-cmstatic-lang-switcher] a[href="/en/about.html"]').length).toBe(1);
+    expect($default('nav[data-cmstatic-lang-switcher] a[href="/index.html"]').length).toBe(0);
+    expect($default('nav[data-cmstatic-lang-switcher] a[href="/en/index.html"]').length).toBe(0);
+
+    const enAboutHtml = await fs.readFile(path.join(outDir, 'en', 'about.html'), 'utf-8');
+    const $en = cheerio.load(enAboutHtml);
+    expect($en('nav[data-cmstatic-lang-switcher] a[href="/about.html"]').length).toBe(1);
+    expect($en('nav[data-cmstatic-lang-switcher] a[href="/en/about.html"]').length).toBe(1);
   });
 });

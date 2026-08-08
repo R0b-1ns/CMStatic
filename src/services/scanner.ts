@@ -1,6 +1,18 @@
 import * as cheerio from 'cheerio';
 import type { ContentMap } from '../types/project';
+import { SHARED_IMAGE_KEY } from '../config/constants';
 
+const BACKGROUND_IMAGE_URL_RE = /background-image:\s*url\((['"]?)([^)'"]*)\1\)/i;
+
+/**
+ * NOTE on ContentMap key classification: a `content.json` produced here cannot
+ * distinguish an image key from a text key by shape alone — both `textKeys`
+ * and `imageKeys` entries are stored as the same `Record<string, string>`
+ * shape in `ContentMap`. A future editor UI that needs to render a text field
+ * vs. an image upload control must re-run `scanHtml` against `source/` (or
+ * otherwise persist `textKeys`/`imageKeys` from a scan) to classify each key —
+ * `ContentMap` alone is insufficient for that purpose.
+ */
 export interface ScanResult {
   content: ContentMap;
   textKeys: string[];
@@ -24,8 +36,15 @@ export function scanHtml(html: string, defaultLanguage: string): ScanResult {
     const key = $(el).attr('data-edit-img');
     if (!key) return;
     imageKeys.push(key);
-    const src = $(el).is('img') ? ($(el).attr('src') ?? '') : '';
-    content[key] = { shared: src };
+    let src: string;
+    if ($(el).is('img')) {
+      src = $(el).attr('src') ?? '';
+    } else {
+      const style = $(el).attr('style') ?? '';
+      const match = style.match(BACKGROUND_IMAGE_URL_RE);
+      src = match ? match[2] : '';
+    }
+    content[key] = { [SHARED_IMAGE_KEY]: src };
   });
 
   return { content, textKeys, imageKeys };

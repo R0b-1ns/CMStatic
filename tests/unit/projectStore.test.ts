@@ -2,7 +2,15 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { readConfig, writeConfig, readContent, writeContent, projectExists } from '../../src/services/projectStore';
+import {
+  readConfig,
+  writeConfig,
+  readContent,
+  writeContent,
+  projectExists,
+  getProjectDir,
+  assertSafeSlug,
+} from '../../src/services/projectStore';
 import type { ProjectConfig } from '../../src/types/project';
 
 let projectsRoot: string;
@@ -60,5 +68,22 @@ describe('projectExists', () => {
     // The slug 'blocking-file/subdir' would try to access blockingFile/subdir
     // which fails with ENOTDIR (blocking-file is a file, not a directory)
     await expect(projectExists('blocking-file/subdir', projectsRoot)).rejects.toThrow();
+  });
+});
+
+describe('assertSafeSlug / path traversal guards', () => {
+  it('throws for slugs that attempt to escape projectsRoot', () => {
+    expect(() => assertSafeSlug('../escape')).toThrow();
+    expect(() => assertSafeSlug('a/b')).toThrow();
+  });
+
+  it('getProjectDir throws for an unsafe slug', () => {
+    expect(() => getProjectDir('../escape', projectsRoot)).toThrow();
+    expect(() => getProjectDir('a/b', projectsRoot)).toThrow();
+  });
+
+  it('projectExists and readConfig throw for an unsafe slug', async () => {
+    await expect(projectExists('../escape', projectsRoot)).rejects.toThrow();
+    await expect(readConfig('a/b', projectsRoot)).rejects.toThrow();
   });
 });

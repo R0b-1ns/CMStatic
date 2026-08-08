@@ -46,12 +46,19 @@ describe('rotateHistory', () => {
 });
 
 describe('listHistory', () => {
-  it('returns filenames sorted most-recent first', async () => {
-    await snapshotContent(projectDir, { a: { fr: '1' } });
-    await snapshotContent(projectDir, { a: { fr: '2' } });
+  it('returns filenames sorted most-recent first, by timestamp not creation order', async () => {
+    const dir = path.join(projectDir, 'history');
+    await fs.mkdir(dir, { recursive: true });
+    const earlier = '2026-01-01T00-00-00-000Z-aa.json';
+    const later = '2026-06-15T12-30-00-000Z-bb.json';
+    // Deliberately write the LATER-timestamped file first, and the
+    // EARLIER-timestamped file second, so a test that passed merely because
+    // it happened to match call order would fail here.
+    await fs.writeFile(path.join(dir, later), '{}', 'utf-8');
+    await fs.writeFile(path.join(dir, earlier), '{}', 'utf-8');
+
     const files = await listHistory(projectDir);
-    expect(files).toHaveLength(2);
-    expect(files[0] >= files[1]).toBe(true);
+    expect(files).toEqual([later, earlier]);
   });
 });
 
@@ -61,5 +68,9 @@ describe('readHistorySnapshot', () => {
     const filename = await snapshotContent(projectDir, content);
     const result = await readHistorySnapshot(projectDir, filename);
     expect(result).toEqual(content);
+  });
+
+  it('throws for a filename that attempts path traversal', async () => {
+    await expect(readHistorySnapshot(projectDir, '../../etc/passwd')).rejects.toThrow();
   });
 });

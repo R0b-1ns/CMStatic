@@ -1,8 +1,22 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ProjectConfig, ContentMap } from '../types/project';
+import { writeJsonAtomic } from '../utils/writeJsonAtomic';
+
+/**
+ * Throws if `slug` is not a single, safe path segment. Guards against path
+ * traversal (e.g. "../../etc") before the slug is joined into a filesystem
+ * path. Later plans' HTTP routes should call this directly on request input
+ * before it ever reaches the filesystem layer.
+ */
+export function assertSafeSlug(slug: string): void {
+  if (!slug || slug !== path.basename(slug) || slug.startsWith('.')) {
+    throw new Error(`Unsafe project slug: ${JSON.stringify(slug)}`);
+  }
+}
 
 export function getProjectDir(slug: string, projectsRoot: string): string {
+  assertSafeSlug(slug);
   return path.join(projectsRoot, slug);
 }
 
@@ -25,7 +39,7 @@ export async function readConfig(slug: string, projectsRoot: string): Promise<Pr
 export async function writeConfig(slug: string, config: ProjectConfig, projectsRoot: string): Promise<void> {
   const dir = getProjectDir(slug, projectsRoot);
   await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'config.json'), JSON.stringify(config, null, 2), 'utf-8');
+  await writeJsonAtomic(path.join(dir, 'config.json'), config);
 }
 
 export async function readContent(slug: string, projectsRoot: string): Promise<ContentMap> {
@@ -37,5 +51,5 @@ export async function readContent(slug: string, projectsRoot: string): Promise<C
 export async function writeContent(slug: string, content: ContentMap, projectsRoot: string): Promise<void> {
   const dir = getProjectDir(slug, projectsRoot);
   await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'content.json'), JSON.stringify(content, null, 2), 'utf-8');
+  await writeJsonAtomic(path.join(dir, 'content.json'), content);
 }

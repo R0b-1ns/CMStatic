@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import type { ProjectConfig, ProjectSummary, ProjectsRegistry } from '../types/project';
+import { writeJsonAtomic } from '../utils/writeJsonAtomic';
 
 export async function readRegistry(registryPath: string): Promise<ProjectsRegistry> {
   try {
@@ -12,14 +13,14 @@ export async function readRegistry(registryPath: string): Promise<ProjectsRegist
 }
 
 export async function writeRegistry(registryPath: string, registry: ProjectsRegistry): Promise<void> {
-  await fs.writeFile(registryPath, JSON.stringify(registry, null, 2), 'utf-8');
+  await writeJsonAtomic(registryPath, registry);
 }
 
 export function toSummary(config: ProjectConfig): ProjectSummary {
   return {
     slug: config.slug,
     name: config.name,
-    languages: config.languages,
+    languages: [...config.languages],
     createdAt: config.createdAt,
     lastPublishedAt: config.lastPublishedAt,
     liveUrl: config.netlify?.url ?? null,

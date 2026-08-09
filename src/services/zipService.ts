@@ -9,7 +9,7 @@ async function walkFiles(dir: string, base = dir): Promise<string[]> {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...(await walkFiles(full, base)));
-    } else {
+    } else if (entry.isFile()) {
       files.push(path.relative(base, full));
     }
   }

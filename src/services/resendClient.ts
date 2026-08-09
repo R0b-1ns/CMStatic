@@ -1,4 +1,3 @@
-// src/services/resendClient.ts
 import { Resend } from 'resend';
 
 export class ResendApiError extends Error {
@@ -15,13 +14,26 @@ export interface SendMagicLinkParams {
   link: string;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export async function sendMagicLinkEmail(params: SendMagicLinkParams): Promise<void> {
+  if (!params.apiKey) {
+    throw new ResendApiError('Clé API Resend manquante');
+  }
+
   const resend = new Resend(params.apiKey);
+  const safeLink = escapeHtml(params.link);
   const result = await resend.emails.send({
     from: params.from,
     to: params.to,
     subject: 'Votre lien de connexion',
-    html: `<p>Cliquez sur ce lien pour vous connecter : <a href="${params.link}">${params.link}</a></p><p>Ce lien expire dans 15 minutes.</p>`,
+    html: `<p>Cliquez sur ce lien pour vous connecter : <a href="${safeLink}">${safeLink}</a></p><p>Ce lien expire dans 15 minutes.</p>`,
   });
 
   if (result.error) {

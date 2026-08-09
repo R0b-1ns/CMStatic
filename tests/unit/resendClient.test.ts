@@ -1,4 +1,3 @@
-// tests/unit/resendClient.test.ts
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const sendMock = vi.fn();
@@ -40,5 +39,27 @@ describe('sendMagicLinkEmail', () => {
     await expect(
       sendMagicLinkEmail({ apiKey: 'bad-key', from: 'no-reply@example.com', to: 'client@lebasilic.fr', link: 'https://example.com/x' })
     ).rejects.toThrow(ResendApiError);
+  });
+
+  it('throws a ResendApiError and never calls Resend when the API key is missing', async () => {
+    await expect(
+      sendMagicLinkEmail({ apiKey: '', from: 'no-reply@example.com', to: 'client@lebasilic.fr', link: 'https://example.com/x' })
+    ).rejects.toThrow(ResendApiError);
+
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('HTML-escapes special characters in the interpolated link', async () => {
+    sendMock.mockResolvedValue({ data: { id: 'email-2' }, error: null });
+
+    await sendMagicLinkEmail({
+      apiKey: 'key',
+      from: 'no-reply@example.com',
+      to: 'client@lebasilic.fr',
+      link: 'https://example.com/edit/le-basilic/verify?token=abc&x=1',
+    });
+
+    expect(sendMock.mock.calls[0][0].html).toContain('token=abc&amp;x=1');
+    expect(sendMock.mock.calls[0][0].html).not.toContain('token=abc&x=1');
   });
 });

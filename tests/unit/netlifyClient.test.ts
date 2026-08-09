@@ -1,4 +1,3 @@
-// tests/unit/netlifyClient.test.ts
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createSite, deploySite, NetlifyApiError } from '../../src/services/netlifyClient';
 
@@ -24,6 +23,7 @@ describe('createSite', () => {
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer fake-token' }),
+        body: JSON.stringify({ name: 'le-basilic' }),
       })
     );
   });
@@ -37,6 +37,20 @@ describe('createSite', () => {
       status: 401,
     });
   });
+
+  it('throws a NetlifyApiError when the network request fails outright', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(createSite('le-basilic', 'fake-token')).rejects.toBeInstanceOf(NetlifyApiError);
+  });
+
+  it('throws a NetlifyApiError when the response is missing required fields', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ unexpected: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(createSite('le-basilic', 'fake-token')).rejects.toBeInstanceOf(NetlifyApiError);
+  });
 });
 
 describe('deploySite', () => {
@@ -45,6 +59,7 @@ describe('deploySite', () => {
   });
 
   it('deploys a zip buffer and returns the deploy id, state, and url', async () => {
+    const zipBuffer = Buffer.from('fake zip content');
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({ id: 'deploy-456', state: 'building', deploy_ssl_url: 'https://deploy-456--le-basilic.netlify.app' }),
@@ -53,7 +68,7 @@ describe('deploySite', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await deploySite('site-123', Buffer.from('fake zip content'), 'fake-token');
+    const result = await deploySite('site-123', zipBuffer, 'fake-token');
 
     expect(result).toEqual({
       deployId: 'deploy-456',
@@ -65,6 +80,7 @@ describe('deploySite', () => {
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ Authorization: 'Bearer fake-token', 'Content-Type': 'application/zip' }),
+        body: zipBuffer,
       })
     );
   });
@@ -77,5 +93,19 @@ describe('deploySite', () => {
       name: 'NetlifyApiError',
       status: 404,
     });
+  });
+
+  it('throws a NetlifyApiError when the network request fails outright', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(deploySite('site-123', Buffer.from('x'), 'fake-token')).rejects.toBeInstanceOf(NetlifyApiError);
+  });
+
+  it('throws a NetlifyApiError when the response is missing required fields', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ unexpected: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(deploySite('site-123', Buffer.from('x'), 'fake-token')).rejects.toBeInstanceOf(NetlifyApiError);
   });
 });

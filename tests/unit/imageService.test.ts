@@ -10,10 +10,11 @@ describe('optimizeImage', () => {
       .jpeg()
       .toBuffer();
 
-    const output = await optimizeImage(input);
-    const outputMeta = await sharp(output).metadata();
+    const result = await optimizeImage(input);
+    const outputMeta = await sharp(result.buffer).metadata();
 
     expect(outputMeta.width).toBe(2000);
+    expect(result.format).toBe('jpeg');
   });
 
   it('leaves an image narrower than the max width unresized', async () => {
@@ -23,9 +24,18 @@ describe('optimizeImage', () => {
       .png()
       .toBuffer();
 
-    const output = await optimizeImage(input);
-    const outputMeta = await sharp(output).metadata();
+    const result = await optimizeImage(input);
+    const outputMeta = await sharp(result.buffer).metadata();
 
     expect(outputMeta.width).toBe(800);
+    expect(result.format).toBe('png');
+  });
+
+  it('reports the true output format when sharp rasterizes SVG input to PNG', async () => {
+    const svgInput = Buffer.from(
+      '<svg width="3000" height="1000" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="red"/></svg>'
+    );
+    const result = await optimizeImage(svgInput);
+    expect(result.format).toBe('png');
   });
 });

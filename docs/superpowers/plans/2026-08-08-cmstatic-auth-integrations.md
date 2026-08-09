@@ -92,7 +92,7 @@ git commit -m "feat: add bcrypt password hashing utility"
 - Test: `tests/unit/jwt.test.ts`
 
 **Interfaces:**
-- Produces: `signSession<T extends object>(payload: T, secret: string, expiresInSeconds: number): string`, `verifySession<T>(token: string, secret: string): T | null` — consumed by the admin session cookie (Plan 3, `SESSION_TTL_SECONDS` already defined in `src/config/constants.ts`) and the client editor session cookie (Plan 4).
+- Produces: `signSession<T extends object>(payload: T, secret: string, expiresInSeconds: number, type: SessionType): string`, `verifySession<T>(token: string, secret: string, expectedType: SessionType): T | null` (`SessionType = 'admin' | 'client'`) — consumed by the admin session cookie (Plan 3, `SESSION_TTL_SECONDS` already defined in `src/config/constants.ts`, `type: 'admin'`) and the client editor session cookie (Plan 4, `type: 'client'`). **Amended after this plan's final review:** the original TDD steps below show the task as first implemented (2-arg `verifySession`); the shipped signature adds the `type`/`expectedType` claim so an admin token and a client token can never be confused — see commit `fb49193`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -624,7 +624,7 @@ git commit -m "feat: add Netlify client deploy support"
 
 **Interfaces:**
 - Consumes: `MAX_IMAGE_WIDTH_PX` from `src/config/constants` (already in the codebase from Plan 1, value `2000`).
-- Produces: `optimizeImage(input: Buffer): Promise<Buffer>` — consumed by the editor image-upload route in Plan 4, applied to every client-uploaded image before it's saved to `projects/<slug>/assets/`.
+- Produces: `optimizeImage(input: Buffer): Promise<{ buffer: Buffer; format: string }>` — consumed by the editor image-upload route in Plan 4, applied to every client-uploaded image before it's saved to `projects/<slug>/assets/`; `format` (re-derived from the actual output, e.g. an SVG upload rasterizes to `'png'`) tells the caller which file extension to use. **Amended after this plan's final review:** the original TDD steps below show the task as first implemented (bare `Promise<Buffer>`); the shipped signature returns `{ buffer, format }` so the caller never writes the wrong bytes under the wrong extension — see commit `9a46868`.
 
 - [ ] **Step 1: Write the failing test**
 

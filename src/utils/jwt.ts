@@ -1,12 +1,21 @@
 import jwt from 'jsonwebtoken';
 
-export function signSession<T extends object>(payload: T, secret: string, expiresInSeconds: number): string {
-  return jwt.sign(payload, secret, { expiresIn: expiresInSeconds });
+export type SessionType = 'admin' | 'client';
+
+export function signSession<T extends object>(
+  payload: T,
+  secret: string,
+  expiresInSeconds: number,
+  type: SessionType
+): string {
+  return jwt.sign({ ...payload, type }, secret, { expiresIn: expiresInSeconds });
 }
 
-export function verifySession<T>(token: string, secret: string): T | null {
+export function verifySession<T>(token: string, secret: string, expectedType: SessionType): T | null {
   try {
-    return jwt.verify(token, secret) as T;
+    const decoded = jwt.verify(token, secret) as T & { type?: SessionType };
+    if (decoded.type !== expectedType) return null;
+    return decoded;
   } catch {
     return null;
   }

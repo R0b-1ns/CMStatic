@@ -4,6 +4,11 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { scanHtml, type ScanResult } from './scanner';
 import type { ContentMap } from '../types/project';
+import { slugify } from '../utils/slugify';
+import { getProjectDir, projectExists, writeConfig, writeContent } from './projectStore';
+import { upsertProjectSummary } from './projectRegistry';
+import { createSite } from './netlifyClient';
+import type { ProjectConfig } from '../types/project';
 
 export interface ScanUploadResult {
   stagingId: string;
@@ -57,4 +62,62 @@ export async function scanUploadedZip(
   }
 
   return { stagingId, content, textKeys, imageKeys };
+}
+
+export interface CreateProjectParams {
+  stagingId: string;
+  stagingRoot: string;
+  projectsRoot: string;
+  registryPath: string;
+  name: string;
+  languages: string[];
+  defaultLanguage: string;
+  authorizedEmails: string[];
+  content: ContentMap;
+  netlifyApiToken: string;
+}
+
+export async function createProject(params: CreateProjectParams): Promise<ProjectConfig> {
+  const {
+    stagingId,
+    stagingRoot,
+    projectsRoot,
+    registryPath,
+    name,
+    languages,
+    defaultLanguage,
+    authorizedEmails,
+    content,
+    netlifyApiToken,
+  } = params;
+
+  const slug = slugify(name);
+  if (await projectExists(slug, projectsRoot)) {
+    throw new Error(`Un projet avec le slug "${slug}" existe déjà`);
+  }
+
+  const stagingDir = path.join(stagingRoot, stagingId);
+  const sourceDir = path.join(getProjectDir(slug, projectsRoot), 'source');
+  await fs.mkdir(path.dirname(sourceDir), { recursive: true });
+  await fs.cp(stagingDir, sourceDir, { recursive: true });
+  await fs.rm(stagingDir, { recursive: true, force: true });
+
+  const site = await createSite(slug, netlifyApiToken);
+
+  const config: ProjectConfig = {
+    name,
+    slug,
+    createdAt: new Date().toISOString(),
+    languages,
+    defaultLanguage,
+    authorizedEmails,
+    netlify: site,
+    lastPublishedAt: null,
+  };
+
+  await writeConfig(slug, config, projectsRoot);
+  await writeContent(slug, content, projectsRoot);
+  await upsertProjectSummary(registryPath, config);
+
+  return config;
 }

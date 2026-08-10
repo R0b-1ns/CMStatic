@@ -1,9 +1,16 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import AdmZip from 'adm-zip';
-import { scanUploadedZip } from '../../src/services/adminProjectService';
+import { scanUploadedZip, createProject } from '../../src/services/adminProjectService';
+import { readConfig, readContent } from '../../src/services/projectStore';
+import { readRegistry } from '../../src/services/projectRegistry';
+
+vi.mock('../../src/services/netlifyClient', () => ({
+  createSite: vi.fn(),
+}));
+import { createSite } from '../../src/services/netlifyClient';
 
 let stagingRoot: string;
 
@@ -42,5 +49,116 @@ describe('scanUploadedZip', () => {
     const result = await scanUploadedZip(zipBuffer, 'fr', stagingRoot);
 
     expect(result.imageKeys).toEqual(['logo']);
+  });
+});
+
+describe('createProject', () => {
+  let projectsRoot: string;
+  let registryPath: string;
+  let stagingParent: string;
+
+  beforeEach(async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-create-'));
+    projectsRoot = path.join(root, 'projects');
+    await fs.mkdir(projectsRoot, { recursive: true });
+    registryPath = path.join(root, 'projects.json');
+    stagingParent = path.join(root, 'staging');
+    await fs.mkdir(stagingParent, { recursive: true });
+    vi.mocked(createSite).mockReset();
+  });
+
+  afterEach(async () => {
+    await fs.rm(path.dirname(projectsRoot), { recursive: true, force: true });
+  });
+
+  it('moves the staged source, creates the Netlify site, and persists config/content/registry', async () => {
+    const stagingId = 'abc123';
+    await fs.mkdir(path.join(stagingParent, stagingId), { recursive: true });
+    await fs.writeFile(
+      path.join(stagingParent, stagingId, 'index.html'),
+      '<h1 data-edit="hero.title">Bienvenue</h1>',
+      'utf-8'
+    );
+
+    vi.mocked(createSite).mockResolvedValue({
+      siteId: 'site-1',
+      siteName: 'le-basilic',
+      url: 'https://le-basilic.netlify.app',
+    });
+
+    const content = { 'hero.title': { fr: 'Bienvenue' } };
+
+    const config = await createProject({
+      stagingId,
+      stagingRoot: stagingParent,
+      projectsRoot,
+      registryPath,
+      name: 'Le Basilic',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: ['client@lebasilic.fr'],
+      content,
+      netlifyApiToken: 'fake-token',
+    });
+
+    expect(config.slug).toBe('le-basilic');
+    expect(config.netlify).toEqual({ siteId: 'site-1', siteName: 'le-basilic', url: 'https://le-basilic.netlify.app' });
+
+    expect(await readConfig('le-basilic', projectsRoot)).toEqual(config);
+    expect(await readContent('le-basilic', projectsRoot)).toEqual(content);
+
+    const registry = await readRegistry(registryPath);
+    expect(registry.projects.map((p) => p.slug)).toEqual(['le-basilic']);
+
+    const movedFile = await fs.readFile(
+      path.join(projectsRoot, 'le-basilic', 'source', 'index.html'),
+      'utf-8'
+    );
+    expect(movedFile).toContain('data-edit="hero.title"');
+
+    await expect(fs.access(path.join(stagingParent, stagingId))).rejects.toThrow();
+  });
+
+  it('throws when a project with the same slug already exists', async () => {
+    vi.mocked(createSite).mockResolvedValue({
+      siteId: 'site-1',
+      siteName: 'le-basilic',
+      url: 'https://le-basilic.netlify.app',
+    });
+
+    const makeStaging = async (id: string) => {
+      await fs.mkdir(path.join(stagingParent, id), { recursive: true });
+      await fs.writeFile(path.join(stagingParent, id, 'index.html'), '<h1>x</h1>', 'utf-8');
+    };
+
+    await makeStaging('s1');
+    await createProject({
+      stagingId: 's1',
+      stagingRoot: stagingParent,
+      projectsRoot,
+      registryPath,
+      name: 'Le Basilic',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      content: {},
+      netlifyApiToken: 'fake-token',
+    });
+
+    await makeStaging('s2');
+    await expect(
+      createProject({
+        stagingId: 's2',
+        stagingRoot: stagingParent,
+        projectsRoot,
+        registryPath,
+        name: 'Le Basilic',
+        languages: ['fr'],
+        defaultLanguage: 'fr',
+        authorizedEmails: [],
+        content: {},
+        netlifyApiToken: 'fake-token',
+      })
+    ).rejects.toThrow(/existe déjà/);
   });
 });

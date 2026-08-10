@@ -6,11 +6,12 @@ import { randomBytes } from 'node:crypto';
 import { scanHtml, type ScanResult } from './scanner';
 import type { ContentMap } from '../types/project';
 import { slugify } from '../utils/slugify';
-import { getProjectDir, projectExists, readConfig, readContent } from './projectStore';
+import { getProjectDir, projectExists, readConfig, readContent, writeConfig, writeContent } from './projectStore';
 import { upsertProjectSummary, removeProjectSummary } from './projectRegistry';
 import { generateSite } from './siteGenerator';
 import { zipDirectory } from './zipService';
-import { createSite } from './netlifyClient';
+import { createSite, deploySite } from './netlifyClient';
+import { snapshotContent, readHistorySnapshot } from './historyService';
 import type { ProjectConfig } from '../types/project';
 
 export interface ScanUploadResult {
@@ -156,4 +157,42 @@ export async function exportProject(slug: string, projectsRoot: string): Promise
   } finally {
     await fs.rm(exportDir, { recursive: true, force: true });
   }
+}
+
+export async function rollbackProject(
+  slug: string,
+  historyFilename: string,
+  projectsRoot: string,
+  netlifyApiToken: string
+): Promise<ProjectConfig> {
+  const config = await readConfig(slug, projectsRoot);
+  const projectDir = getProjectDir(slug, projectsRoot);
+  const sourceDir = path.join(projectDir, 'source');
+
+  const currentContent = await readContent(slug, projectsRoot);
+  await snapshotContent(projectDir, currentContent);
+
+  const restoredContent = await readHistorySnapshot(projectDir, historyFilename);
+  await writeContent(slug, restoredContent, projectsRoot);
+
+  const distDir = path.join(projectDir, 'dist');
+  await generateSite({
+    sourceDir,
+    outDir: distDir,
+    content: restoredContent,
+    languages: config.languages,
+    defaultLanguage: config.defaultLanguage,
+  });
+
+  if (!config.netlify) {
+    throw new Error(`Le projet "${slug}" n'a pas encore de site Netlify associé`);
+  }
+
+  const zipBuffer = await zipDirectory(distDir);
+  await deploySite(config.netlify.siteId, zipBuffer, netlifyApiToken);
+
+  const updatedConfig: ProjectConfig = { ...config, lastPublishedAt: new Date().toISOString() };
+  await writeConfig(slug, updatedConfig, projectsRoot);
+
+  return updatedConfig;
 }

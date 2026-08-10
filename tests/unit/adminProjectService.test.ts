@@ -3,15 +3,23 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import AdmZip from 'adm-zip';
-import { scanUploadedZip, createProject, deleteProject, exportProject } from '../../src/services/adminProjectService';
+import {
+  scanUploadedZip,
+  createProject,
+  deleteProject,
+  exportProject,
+  rollbackProject,
+} from '../../src/services/adminProjectService';
 import { readConfig, readContent, writeConfig, writeContent, getProjectDir, projectExists } from '../../src/services/projectStore';
 import { readRegistry, upsertProjectSummary } from '../../src/services/projectRegistry';
+import { snapshotContent } from '../../src/services/historyService';
 import type { ProjectConfig } from '../../src/types/project';
 
 vi.mock('../../src/services/netlifyClient', () => ({
   createSite: vi.fn(),
+  deploySite: vi.fn(),
 }));
-import { createSite } from '../../src/services/netlifyClient';
+import { createSite, deploySite } from '../../src/services/netlifyClient';
 
 let stagingRoot: string;
 
@@ -260,5 +268,74 @@ describe('exportProject', () => {
 
     expect(indexHtml).toContain('Bienvenue');
     expect(indexHtml).not.toContain('data-edit');
+  });
+});
+
+describe('rollbackProject', () => {
+  let projectsRoot: string;
+
+  beforeEach(async () => {
+    projectsRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-rollback-'));
+    vi.mocked(deploySite).mockReset();
+  });
+
+  afterEach(async () => {
+    await fs.rm(projectsRoot, { recursive: true, force: true });
+  });
+
+  it('restores a history snapshot, regenerates dist/, redeploys, and updates lastPublishedAt', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: { siteId: 'site-1', siteName: 'le-basilic', url: 'https://le-basilic.netlify.app' },
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', { 'hero.title': { fr: 'Nouveau texte' } }, projectsRoot);
+
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    const sourceDir = path.join(projectDir, 'source');
+    await fs.mkdir(sourceDir, { recursive: true });
+    await fs.writeFile(path.join(sourceDir, 'index.html'), '<h1 data-edit="hero.title">placeholder</h1>', 'utf-8');
+
+    const snapshotFilename = await snapshotContent(projectDir, { 'hero.title': { fr: 'Ancien texte' } });
+
+    vi.mocked(deploySite).mockResolvedValue({ deployId: 'deploy-1', state: 'uploading', deployUrl: 'https://x.netlify.app' });
+
+    const updated = await rollbackProject('le-basilic', snapshotFilename, projectsRoot, 'fake-token');
+
+    expect(await readContent('le-basilic', projectsRoot)).toEqual({ 'hero.title': { fr: 'Ancien texte' } });
+
+    const distHtml = await fs.readFile(path.join(projectDir, 'dist', 'index.html'), 'utf-8');
+    expect(distHtml).toContain('Ancien texte');
+
+    expect(vi.mocked(deploySite)).toHaveBeenCalledWith('site-1', expect.any(Buffer), 'fake-token');
+    expect(updated.lastPublishedAt).not.toBeNull();
+  });
+
+  it('throws when the project has no associated Netlify site', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: null,
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', { 'hero.title': { fr: 'Texte' } }, projectsRoot);
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    await fs.mkdir(path.join(projectDir, 'source'), { recursive: true });
+    const snapshotFilename = await snapshotContent(projectDir, { 'hero.title': { fr: 'Ancien' } });
+
+    await expect(rollbackProject('le-basilic', snapshotFilename, projectsRoot, 'fake-token')).rejects.toThrow(
+      /site Netlify/
+    );
   });
 });

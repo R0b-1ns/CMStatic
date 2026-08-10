@@ -1,12 +1,15 @@
 import AdmZip from 'adm-zip';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { scanHtml, type ScanResult } from './scanner';
 import type { ContentMap } from '../types/project';
 import { slugify } from '../utils/slugify';
-import { getProjectDir, projectExists } from './projectStore';
-import { upsertProjectSummary } from './projectRegistry';
+import { getProjectDir, projectExists, readConfig, readContent } from './projectStore';
+import { upsertProjectSummary, removeProjectSummary } from './projectRegistry';
+import { generateSite } from './siteGenerator';
+import { zipDirectory } from './zipService';
 import { createSite } from './netlifyClient';
 import type { ProjectConfig } from '../types/project';
 
@@ -126,4 +129,31 @@ export async function createProject(params: CreateProjectParams): Promise<Projec
   await upsertProjectSummary(registryPath, config);
 
   return config;
+}
+
+export async function deleteProject(slug: string, projectsRoot: string, registryPath: string): Promise<void> {
+  const dir = getProjectDir(slug, projectsRoot);
+  await fs.rm(dir, { recursive: true, force: true });
+  await removeProjectSummary(registryPath, slug);
+}
+
+export async function exportProject(slug: string, projectsRoot: string): Promise<Buffer> {
+  const config = await readConfig(slug, projectsRoot);
+  const content = await readContent(slug, projectsRoot);
+  const projectDir = getProjectDir(slug, projectsRoot);
+  const sourceDir = path.join(projectDir, 'source');
+
+  const exportDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-export-'));
+  try {
+    await generateSite({
+      sourceDir,
+      outDir: exportDir,
+      content,
+      languages: config.languages,
+      defaultLanguage: config.defaultLanguage,
+    });
+    return await zipDirectory(exportDir);
+  } finally {
+    await fs.rm(exportDir, { recursive: true, force: true });
+  }
 }

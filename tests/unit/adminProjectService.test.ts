@@ -3,9 +3,10 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import AdmZip from 'adm-zip';
-import { scanUploadedZip, createProject } from '../../src/services/adminProjectService';
-import { readConfig, readContent, projectExists } from '../../src/services/projectStore';
-import { readRegistry } from '../../src/services/projectRegistry';
+import { scanUploadedZip, createProject, deleteProject, exportProject } from '../../src/services/adminProjectService';
+import { readConfig, readContent, writeConfig, writeContent, getProjectDir, projectExists } from '../../src/services/projectStore';
+import { readRegistry, upsertProjectSummary } from '../../src/services/projectRegistry';
+import type { ProjectConfig } from '../../src/types/project';
 
 vi.mock('../../src/services/netlifyClient', () => ({
   createSite: vi.fn(),
@@ -185,5 +186,79 @@ describe('createProject', () => {
     ).rejects.toThrow('network down');
 
     expect(await projectExists('le-basilic', projectsRoot)).toBe(false);
+  });
+});
+
+describe('deleteProject', () => {
+  let projectsRoot: string;
+  let registryPath: string;
+
+  beforeEach(async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-delete-'));
+    projectsRoot = path.join(root, 'projects');
+    await fs.mkdir(projectsRoot, { recursive: true });
+    registryPath = path.join(root, 'projects.json');
+  });
+
+  afterEach(async () => {
+    await fs.rm(path.dirname(projectsRoot), { recursive: true, force: true });
+  });
+
+  it('removes the project directory and its registry entry', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: null,
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await upsertProjectSummary(registryPath, config);
+
+    await deleteProject('le-basilic', projectsRoot, registryPath);
+
+    expect(await projectExists('le-basilic', projectsRoot)).toBe(false);
+    expect((await readRegistry(registryPath)).projects).toEqual([]);
+  });
+});
+
+describe('exportProject', () => {
+  let projectsRoot: string;
+
+  beforeEach(async () => {
+    projectsRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-export-'));
+  });
+
+  afterEach(async () => {
+    await fs.rm(projectsRoot, { recursive: true, force: true });
+  });
+
+  it('generates the final site for every configured language and returns it as a zip', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: null,
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', { 'hero.title': { fr: 'Bienvenue' } }, projectsRoot);
+
+    const sourceDir = path.join(getProjectDir('le-basilic', projectsRoot), 'source');
+    await fs.mkdir(sourceDir, { recursive: true });
+    await fs.writeFile(path.join(sourceDir, 'index.html'), '<h1 data-edit="hero.title">placeholder</h1>', 'utf-8');
+
+    const zipBuffer = await exportProject('le-basilic', projectsRoot);
+    const zip = new AdmZip(zipBuffer);
+    const indexHtml = zip.readAsText('index.html');
+
+    expect(indexHtml).toContain('Bienvenue');
+    expect(indexHtml).not.toContain('data-edit');
   });
 });

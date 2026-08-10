@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { randomBytes } from 'node:crypto';
 import AdmZip from 'adm-zip';
 import {
   scanUploadedZip,
@@ -13,6 +14,7 @@ import {
 import { readConfig, readContent, writeConfig, writeContent, getProjectDir, projectExists } from '../../src/services/projectStore';
 import { readRegistry, upsertProjectSummary } from '../../src/services/projectRegistry';
 import { snapshotContent } from '../../src/services/historyService';
+import { HttpError } from '../../src/middleware/errorHandler';
 import type { ProjectConfig } from '../../src/types/project';
 
 vi.mock('../../src/services/netlifyClient', () => ({
@@ -59,6 +61,13 @@ describe('scanUploadedZip', () => {
 
     expect(result.imageKeys).toEqual(['logo']);
   });
+
+  it('rejects a non-zip buffer with a clear error and leaves no orphaned staging directory', async () => {
+    await expect(scanUploadedZip(Buffer.from('not a zip file'), 'fr', stagingRoot)).rejects.toThrow(/invalide/);
+
+    const remaining = await fs.readdir(stagingRoot);
+    expect(remaining).toEqual([]);
+  });
 });
 
 describe('createProject', () => {
@@ -81,7 +90,7 @@ describe('createProject', () => {
   });
 
   it('moves the staged source, creates the Netlify site, and persists config/content/registry', async () => {
-    const stagingId = 'abc123';
+    const stagingId = randomBytes(16).toString('hex');
     await fs.mkdir(path.join(stagingParent, stagingId), { recursive: true });
     await fs.writeFile(
       path.join(stagingParent, stagingId, 'index.html'),
@@ -140,9 +149,10 @@ describe('createProject', () => {
       await fs.writeFile(path.join(stagingParent, id, 'index.html'), '<h1>x</h1>', 'utf-8');
     };
 
-    await makeStaging('s1');
+    const stagingId1 = randomBytes(16).toString('hex');
+    await makeStaging(stagingId1);
     await createProject({
-      stagingId: 's1',
+      stagingId: stagingId1,
       stagingRoot: stagingParent,
       projectsRoot,
       registryPath,
@@ -154,10 +164,11 @@ describe('createProject', () => {
       netlifyApiToken: 'fake-token',
     });
 
-    await makeStaging('s2');
+    const stagingId2 = randomBytes(16).toString('hex');
+    await makeStaging(stagingId2);
     await expect(
       createProject({
-        stagingId: 's2',
+        stagingId: stagingId2,
         stagingRoot: stagingParent,
         projectsRoot,
         registryPath,
@@ -171,8 +182,59 @@ describe('createProject', () => {
     ).rejects.toThrow(/existe déjà/);
   });
 
-  it('leaves no phantom project directory at the final location if createSite fails mid-creation', async () => {
-    const stagingId = 'crash1';
+  it('rejects a stagingId that is not a bare 32-hex-char id (path traversal attempt)', async () => {
+    let caught: unknown;
+    try {
+      await createProject({
+        stagingId: '../../../etc',
+        stagingRoot: stagingParent,
+        projectsRoot,
+        registryPath,
+        name: 'Le Basilic',
+        languages: ['fr'],
+        defaultLanguage: 'fr',
+        authorizedEmails: [],
+        content: {},
+        netlifyApiToken: 'fake-token',
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(HttpError);
+    expect((caught as HttpError).message).toMatch(/invalide/);
+
+    // Nothing outside stagingRoot/projectsRoot should have been touched: no project was created.
+    expect(await projectExists('le-basilic', projectsRoot)).toBe(false);
+    expect(vi.mocked(createSite)).not.toHaveBeenCalled();
+  });
+
+  it('rejects a name that slugifies to an empty string', async () => {
+    let caught: unknown;
+    try {
+      await createProject({
+        stagingId: randomBytes(16).toString('hex'),
+        stagingRoot: stagingParent,
+        projectsRoot,
+        registryPath,
+        name: '???',
+        languages: ['fr'],
+        defaultLanguage: 'fr',
+        authorizedEmails: [],
+        content: {},
+        netlifyApiToken: 'fake-token',
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(HttpError);
+    expect((caught as HttpError).code).toBe('INVALID_NAME');
+    expect(vi.mocked(createSite)).not.toHaveBeenCalled();
+  });
+
+  it('leaves no phantom project directory at the final location if createSite fails mid-creation, and preserves the staged upload', async () => {
+    const stagingId = randomBytes(16).toString('hex');
     await fs.mkdir(path.join(stagingParent, stagingId), { recursive: true });
     await fs.writeFile(path.join(stagingParent, stagingId, 'index.html'), '<h1>x</h1>', 'utf-8');
 
@@ -194,6 +256,10 @@ describe('createProject', () => {
     ).rejects.toThrow('network down');
 
     expect(await projectExists('le-basilic', projectsRoot)).toBe(false);
+
+    // The original staged upload must survive a createSite failure so the admin
+    // doesn't have to re-upload and re-scan the whole zip from scratch.
+    expect(await fs.readdir(path.join(stagingParent, stagingId))).toContain('index.html');
   });
 });
 

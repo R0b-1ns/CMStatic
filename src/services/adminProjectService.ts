@@ -13,6 +13,19 @@ import { zipDirectory } from './zipService';
 import { createSite, deploySite } from './netlifyClient';
 import { snapshotContent, readHistorySnapshot } from './historyService';
 import type { ProjectConfig } from '../types/project';
+import { HttpError } from '../middleware/errorHandler';
+
+/**
+ * Throws if `stagingId` isn't exactly the shape `scanUploadedZip` generates
+ * (32 lowercase hex chars via randomBytes(16).toString('hex')). Guards against
+ * path traversal (e.g. "../../../etc") before it's joined into a filesystem
+ * path and copied/deleted.
+ */
+function assertSafeStagingId(stagingId: string): void {
+  if (!/^[0-9a-f]{32}$/.test(stagingId)) {
+    throw new HttpError(400, 'INVALID_STAGING_ID', 'Identifiant de zone de préparation invalide');
+  }
+}
 
 export interface ScanUploadResult {
   stagingId: string;
@@ -42,10 +55,15 @@ export async function scanUploadedZip(
 ): Promise<ScanUploadResult> {
   const stagingId = randomBytes(16).toString('hex');
   const stagingDir = path.join(stagingRoot, stagingId);
-  await fs.mkdir(stagingDir, { recursive: true });
 
-  const zip = new AdmZip(zipBuffer);
-  zip.extractAllTo(stagingDir, true);
+  try {
+    const zip = new AdmZip(zipBuffer);
+    await fs.mkdir(stagingDir, { recursive: true });
+    zip.extractAllTo(stagingDir, true);
+  } catch (err) {
+    await fs.rm(stagingDir, { recursive: true, force: true });
+    throw new HttpError(400, 'INVALID_ZIP', `Fichier zip invalide : ${(err as Error).message}`);
+  }
 
   const htmlFiles = await walkHtmlFiles(stagingDir);
   const content: ContentMap = {};
@@ -95,18 +113,23 @@ export async function createProject(params: CreateProjectParams): Promise<Projec
     netlifyApiToken,
   } = params;
 
+  assertSafeStagingId(stagingId);
+
   const slug = slugify(name);
+  if (!slug) {
+    throw new HttpError(400, 'INVALID_NAME', 'Impossible de générer un identifiant à partir de ce nom');
+  }
   if (await projectExists(slug, projectsRoot)) {
-    throw new Error(`Un projet avec le slug "${slug}" existe déjà`);
+    throw new HttpError(409, 'SLUG_TAKEN', `Un projet avec le slug "${slug}" existe déjà`);
   }
 
   const stagingDir = path.join(stagingRoot, stagingId);
   const buildDir = path.join(projectsRoot, '.creating', slug);
   const buildSourceDir = path.join(buildDir, 'source');
 
-  await fs.mkdir(path.dirname(buildSourceDir), { recursive: true });
+  await fs.rm(buildDir, { recursive: true, force: true }); // clear any stale leftover from a prior failed attempt
+  await fs.mkdir(buildSourceDir, { recursive: true });
   await fs.cp(stagingDir, buildSourceDir, { recursive: true });
-  await fs.rm(stagingDir, { recursive: true, force: true });
 
   const site = await createSite(slug, netlifyApiToken);
 
@@ -126,6 +149,8 @@ export async function createProject(params: CreateProjectParams): Promise<Projec
 
   const finalDir = getProjectDir(slug, projectsRoot);
   await fs.rename(buildDir, finalDir);
+
+  await fs.rm(stagingDir, { recursive: true, force: true }); // only remove the staged upload after full success
 
   await upsertProjectSummary(registryPath, config);
 
@@ -185,7 +210,7 @@ export async function rollbackProject(
   });
 
   if (!config.netlify) {
-    throw new Error(`Le projet "${slug}" n'a pas encore de site Netlify associé`);
+    throw new HttpError(409, 'NO_NETLIFY_SITE', `Le projet "${slug}" n'a pas encore de site Netlify associé`);
   }
 
   const zipBuffer = await zipDirectory(distDir);

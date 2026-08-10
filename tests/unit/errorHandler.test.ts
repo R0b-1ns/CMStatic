@@ -28,12 +28,12 @@ describe('errorHandler', () => {
     expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: 'Projet introuvable' } });
   });
 
-  it('maps NetlifyApiError to its status with a NETLIFY_ERROR code', async () => {
+  it('maps NetlifyApiError to a 502 with a NETLIFY_ERROR code, regardless of the upstream status', async () => {
     const app = buildApp(() => {
       throw new NetlifyApiError('Netlify createSite failed (401): bad token', 401);
     });
     const res = await request(app).get('/boom');
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('NETLIFY_ERROR');
   });
 
@@ -44,6 +44,15 @@ describe('errorHandler', () => {
     const res = await request(app).get('/boom');
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('RESEND_ERROR');
+  });
+
+  it('maps a framework error carrying a 4xx .status (e.g. body-parser/multer) to that status with a BAD_REQUEST code', async () => {
+    const app = buildApp(() => {
+      throw Object.assign(new Error('Payload too large'), { status: 413 });
+    });
+    const res = await request(app).get('/boom');
+    expect(res.status).toBe(413);
+    expect(res.body.error.code).toBe('BAD_REQUEST');
   });
 
   it('maps an unknown error to a generic 500', async () => {

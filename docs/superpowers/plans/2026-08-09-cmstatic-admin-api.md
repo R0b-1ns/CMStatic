@@ -1213,11 +1213,16 @@ Expected: FAIL — `rollbackProject is not exported` (or similar).
 
 - [ ] **Step 3: Extend the implementation**
 
-Update the top imports of `src/services/adminProjectService.ts` (change the `netlifyClient` import to include `deploySite`, add the `historyService` import), then append below `exportProject`:
+Update the top imports of `src/services/adminProjectService.ts`: change the `netlifyClient` import to include `deploySite`, add `writeConfig`/`writeContent` to the existing `./projectStore` import (`rollbackProject` below calls both), and add a new `historyService` import. Then append below `exportProject`:
 
 ```typescript
 // Update this existing import line in src/services/adminProjectService.ts:
 import { createSite, deploySite } from './netlifyClient';
+
+// Update this existing import line too — add writeConfig and writeContent
+// to whatever names are already there (currently getProjectDir, projectExists,
+// readConfig, readContent):
+import { getProjectDir, projectExists, readConfig, readContent, writeConfig, writeContent } from './projectStore';
 
 // Add this new import:
 import { snapshotContent, readHistorySnapshot } from './historyService';

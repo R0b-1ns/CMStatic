@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import AdmZip from 'adm-zip';
 import { scanUploadedZip, createProject } from '../../src/services/adminProjectService';
-import { readConfig, readContent } from '../../src/services/projectStore';
+import { readConfig, readContent, projectExists } from '../../src/services/projectStore';
 import { readRegistry } from '../../src/services/projectRegistry';
 
 vi.mock('../../src/services/netlifyClient', () => ({
@@ -160,5 +160,30 @@ describe('createProject', () => {
         netlifyApiToken: 'fake-token',
       })
     ).rejects.toThrow(/existe déjà/);
+  });
+
+  it('leaves no phantom project directory at the final location if createSite fails mid-creation', async () => {
+    const stagingId = 'crash1';
+    await fs.mkdir(path.join(stagingParent, stagingId), { recursive: true });
+    await fs.writeFile(path.join(stagingParent, stagingId, 'index.html'), '<h1>x</h1>', 'utf-8');
+
+    vi.mocked(createSite).mockRejectedValue(new Error('network down'));
+
+    await expect(
+      createProject({
+        stagingId,
+        stagingRoot: stagingParent,
+        projectsRoot,
+        registryPath,
+        name: 'Le Basilic',
+        languages: ['fr'],
+        defaultLanguage: 'fr',
+        authorizedEmails: [],
+        content: {},
+        netlifyApiToken: 'fake-token',
+      })
+    ).rejects.toThrow('network down');
+
+    expect(await projectExists('le-basilic', projectsRoot)).toBe(false);
   });
 });

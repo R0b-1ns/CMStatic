@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { scanHtml, type ScanResult } from './scanner';
 import type { ContentMap } from '../types/project';
 import { slugify } from '../utils/slugify';
-import { getProjectDir, projectExists, writeConfig, writeContent } from './projectStore';
+import { getProjectDir, projectExists } from './projectStore';
 import { upsertProjectSummary } from './projectRegistry';
 import { createSite } from './netlifyClient';
 import type { ProjectConfig } from '../types/project';
@@ -97,9 +97,11 @@ export async function createProject(params: CreateProjectParams): Promise<Projec
   }
 
   const stagingDir = path.join(stagingRoot, stagingId);
-  const sourceDir = path.join(getProjectDir(slug, projectsRoot), 'source');
-  await fs.mkdir(path.dirname(sourceDir), { recursive: true });
-  await fs.cp(stagingDir, sourceDir, { recursive: true });
+  const buildDir = path.join(projectsRoot, '.creating', slug);
+  const buildSourceDir = path.join(buildDir, 'source');
+
+  await fs.mkdir(path.dirname(buildSourceDir), { recursive: true });
+  await fs.cp(stagingDir, buildSourceDir, { recursive: true });
   await fs.rm(stagingDir, { recursive: true, force: true });
 
   const site = await createSite(slug, netlifyApiToken);
@@ -115,8 +117,12 @@ export async function createProject(params: CreateProjectParams): Promise<Projec
     lastPublishedAt: null,
   };
 
-  await writeConfig(slug, config, projectsRoot);
-  await writeContent(slug, content, projectsRoot);
+  await fs.writeFile(path.join(buildDir, 'config.json'), JSON.stringify(config, null, 2), 'utf-8');
+  await fs.writeFile(path.join(buildDir, 'content.json'), JSON.stringify(content, null, 2), 'utf-8');
+
+  const finalDir = getProjectDir(slug, projectsRoot);
+  await fs.rename(buildDir, finalDir);
+
   await upsertProjectSummary(registryPath, config);
 
   return config;

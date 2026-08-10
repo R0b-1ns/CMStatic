@@ -1020,17 +1020,19 @@ Expected: FAIL — `deleteProject is not exported` (or similar).
 
 - [ ] **Step 3: Extend the implementation**
 
-Append to `src/services/adminProjectService.ts`. First, update the existing `./projectStore` import line (added in Task 6) to also pull in `readConfig`/`readContent` — replace:
+Append to `src/services/adminProjectService.ts`. First, update the existing `./projectStore` import line to also pull in `readConfig`/`readContent` — replace:
 
 ```typescript
-import { getProjectDir, projectExists, writeConfig, writeContent } from './projectStore';
+import { getProjectDir, projectExists } from './projectStore';
 ```
 
 with:
 
 ```typescript
-import { getProjectDir, projectExists, readConfig, readContent, writeConfig, writeContent } from './projectStore';
+import { getProjectDir, projectExists, readConfig, readContent } from './projectStore';
 ```
+
+(If your copy of the file's import line differs from the "replace" text above — for instance if it still includes `writeConfig`/`writeContent` — match on `getProjectDir, projectExists` and simply add `readConfig, readContent` to whatever the current import list actually is, keeping every name already there.)
 
 Then add these new import lines alongside the others at the top of the file:
 
@@ -1043,6 +1045,7 @@ import { zipDirectory } from './zipService';
 
 Then append below `createProject`:
 
+```typescript
 export async function deleteProject(slug: string, projectsRoot: string, registryPath: string): Promise<void> {
   const dir = getProjectDir(slug, projectsRoot);
   await fs.rm(dir, { recursive: true, force: true });

@@ -1,0 +1,118 @@
+// src/routes/admin/projects.routes.ts
+import { Router } from 'express';
+import multer from 'multer';
+import { asyncHandler, HttpError } from '../../middleware/errorHandler';
+import { readRegistry } from '../../services/projectRegistry';
+import { scanUploadedZip, createProject, deleteProject } from '../../services/adminProjectService';
+import { readConfig, readContent, writeConfig, projectExists } from '../../services/projectStore';
+import type { ContentMap, ProjectConfig } from '../../types/project';
+
+export interface ProjectsRouterDeps {
+  projectsRoot: string;
+  registryPath: string;
+  stagingRoot: string;
+  netlifyApiToken: string;
+}
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+
+export function createProjectsRouter(deps: ProjectsRouterDeps): Router {
+  const router = Router();
+
+  router.get(
+    '/',
+    asyncHandler(async (_req, res) => {
+      const registry = await readRegistry(deps.registryPath);
+      res.json(registry);
+    })
+  );
+
+  router.post(
+    '/scan',
+    upload.single('site'),
+    asyncHandler(async (req, res) => {
+      if (!req.file) {
+        throw new HttpError(400, 'MISSING_FILE', 'Fichier zip requis (champ "site")');
+      }
+      const defaultLanguage = (req.body.defaultLanguage as string) || 'fr';
+      const result = await scanUploadedZip(req.file.buffer, defaultLanguage, deps.stagingRoot);
+      res.json(result);
+    })
+  );
+
+  router.post(
+    '/',
+    asyncHandler(async (req, res) => {
+      const { stagingId, name, languages, defaultLanguage, authorizedEmails, content } = req.body as {
+        stagingId?: string;
+        name?: string;
+        languages?: string[];
+        defaultLanguage?: string;
+        authorizedEmails?: string[];
+        content?: ContentMap;
+      };
+      if (!stagingId || !name || !languages?.length || !defaultLanguage || !content) {
+        throw new HttpError(400, 'MISSING_FIELDS', 'Champs requis manquants pour créer le projet');
+      }
+      const config = await createProject({
+        stagingId,
+        stagingRoot: deps.stagingRoot,
+        projectsRoot: deps.projectsRoot,
+        registryPath: deps.registryPath,
+        name,
+        languages,
+        defaultLanguage,
+        authorizedEmails: authorizedEmails ?? [],
+        content,
+        netlifyApiToken: deps.netlifyApiToken,
+      });
+      res.status(201).json(config);
+    })
+  );
+
+  router.get(
+    '/:slug',
+    asyncHandler(async (req, res) => {
+      const { slug } = req.params;
+      if (!(await projectExists(slug, deps.projectsRoot))) {
+        throw new HttpError(404, 'PROJECT_NOT_FOUND', `Projet "${slug}" introuvable`);
+      }
+      const config = await readConfig(slug, deps.projectsRoot);
+      const content = await readContent(slug, deps.projectsRoot);
+      res.json({ config, content });
+    })
+  );
+
+  router.patch(
+    '/:slug',
+    asyncHandler(async (req, res) => {
+      const { slug } = req.params;
+      if (!(await projectExists(slug, deps.projectsRoot))) {
+        throw new HttpError(404, 'PROJECT_NOT_FOUND', `Projet "${slug}" introuvable`);
+      }
+      const config = await readConfig(slug, deps.projectsRoot);
+      const { languages, authorizedEmails } = req.body as { languages?: string[]; authorizedEmails?: string[] };
+      const updated: ProjectConfig = {
+        ...config,
+        languages: languages ?? config.languages,
+        authorizedEmails: authorizedEmails ?? config.authorizedEmails,
+      };
+      await writeConfig(slug, updated, deps.projectsRoot);
+      res.json(updated);
+    })
+  );
+
+  router.delete(
+    '/:slug',
+    asyncHandler(async (req, res) => {
+      const { slug } = req.params;
+      if (!(await projectExists(slug, deps.projectsRoot))) {
+        throw new HttpError(404, 'PROJECT_NOT_FOUND', `Projet "${slug}" introuvable`);
+      }
+      await deleteProject(slug, deps.projectsRoot, deps.registryPath);
+      res.status(204).send();
+    })
+  );
+
+  return router;
+}

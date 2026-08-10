@@ -1,0 +1,124 @@
+// tests/unit/projects.routes.test.ts
+import express from 'express';
+import request from 'supertest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import AdmZip from 'adm-zip';
+import { createProjectsRouter } from '../../src/routes/admin/projects.routes';
+import { errorHandler } from '../../src/middleware/errorHandler';
+
+vi.mock('../../src/services/netlifyClient', () => ({
+  createSite: vi.fn(),
+}));
+import { createSite } from '../../src/services/netlifyClient';
+
+let projectsRoot: string;
+let registryPath: string;
+let stagingRoot: string;
+let root: string;
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-admin-projects-'));
+  projectsRoot = path.join(root, 'projects');
+  await fs.mkdir(projectsRoot, { recursive: true });
+  registryPath = path.join(root, 'projects.json');
+  stagingRoot = path.join(root, 'staging');
+  await fs.mkdir(stagingRoot, { recursive: true });
+  vi.mocked(createSite).mockReset();
+});
+
+afterEach(async () => {
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+function buildApp() {
+  const app = express();
+  app.use(express.json());
+  app.use(
+    '/api/admin/projects',
+    createProjectsRouter({ projectsRoot, registryPath, stagingRoot, netlifyApiToken: 'fake-token' })
+  );
+  app.use(errorHandler);
+  return app;
+}
+
+describe('GET /api/admin/projects', () => {
+  it('lists the (empty) registry', async () => {
+    const res = await request(buildApp()).get('/api/admin/projects');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ projects: [] });
+  });
+});
+
+describe('POST /api/admin/projects/scan', () => {
+  it('extracts and scans an uploaded zip', async () => {
+    const zip = new AdmZip();
+    zip.addFile('index.html', Buffer.from('<h1 data-edit="hero.title">Bienvenue</h1>'));
+
+    const res = await request(buildApp())
+      .post('/api/admin/projects/scan')
+      .field('defaultLanguage', 'fr')
+      .attach('site', zip.toBuffer(), 'site.zip');
+
+    expect(res.status).toBe(200);
+    expect(res.body.content['hero.title']).toEqual({ fr: 'Bienvenue' });
+    expect(res.body.stagingId).toBeTruthy();
+  });
+
+  it('rejects a request with no file', async () => {
+    const res = await request(buildApp()).post('/api/admin/projects/scan').field('defaultLanguage', 'fr');
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('POST /api/admin/projects', () => {
+  it('creates a project from a scanned staging directory', async () => {
+    const zip = new AdmZip();
+    zip.addFile('index.html', Buffer.from('<h1 data-edit="hero.title">Bienvenue</h1>'));
+    const scanRes = await request(buildApp())
+      .post('/api/admin/projects/scan')
+      .field('defaultLanguage', 'fr')
+      .attach('site', zip.toBuffer(), 'site.zip');
+
+    vi.mocked(createSite).mockResolvedValue({
+      siteId: 'site-1',
+      siteName: 'le-basilic',
+      url: 'https://le-basilic.netlify.app',
+    });
+
+    const res = await request(buildApp())
+      .post('/api/admin/projects')
+      .send({
+        stagingId: scanRes.body.stagingId,
+        name: 'Le Basilic',
+        languages: ['fr'],
+        defaultLanguage: 'fr',
+        authorizedEmails: ['client@lebasilic.fr'],
+        content: scanRes.body.content,
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.slug).toBe('le-basilic');
+  });
+
+  it('rejects a request missing required fields', async () => {
+    const res = await request(buildApp()).post('/api/admin/projects').send({ name: 'Incomplete' });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('GET /api/admin/projects/:slug', () => {
+  it('returns 404 for an unknown project', async () => {
+    const res = await request(buildApp()).get('/api/admin/projects/unknown');
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('DELETE /api/admin/projects/:slug', () => {
+  it('returns 404 for an unknown project', async () => {
+    const res = await request(buildApp()).delete('/api/admin/projects/unknown');
+    expect(res.status).toBe(404);
+  });
+});

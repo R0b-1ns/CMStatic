@@ -91,11 +91,22 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): Router {
         throw new HttpError(404, 'PROJECT_NOT_FOUND', `Projet "${slug}" introuvable`);
       }
       const config = await readConfig(slug, deps.projectsRoot);
-      const { languages, authorizedEmails } = req.body as { languages?: string[]; authorizedEmails?: string[] };
+      const { languages, authorizedEmails } = req.body as { languages?: unknown; authorizedEmails?: unknown };
+
+      if (languages !== undefined && (!Array.isArray(languages) || !languages.every((l) => typeof l === 'string'))) {
+        throw new HttpError(400, 'INVALID_LANGUAGES', 'languages doit être un tableau de chaînes');
+      }
+      if (
+        authorizedEmails !== undefined &&
+        (!Array.isArray(authorizedEmails) || !authorizedEmails.every((e) => typeof e === 'string'))
+      ) {
+        throw new HttpError(400, 'INVALID_EMAILS', 'authorizedEmails doit être un tableau de chaînes');
+      }
+
       const updated: ProjectConfig = {
         ...config,
-        languages: languages ?? config.languages,
-        authorizedEmails: authorizedEmails ?? config.authorizedEmails,
+        languages: (languages as string[] | undefined) ?? config.languages,
+        authorizedEmails: (authorizedEmails as string[] | undefined) ?? config.authorizedEmails,
       };
       await writeConfig(slug, updated, deps.projectsRoot);
       res.json(updated);

@@ -8,6 +8,8 @@ import os from 'node:os';
 import AdmZip from 'adm-zip';
 import { createProjectsRouter } from '../../src/routes/admin/projects.routes';
 import { errorHandler } from '../../src/middleware/errorHandler';
+import { writeConfig, writeContent } from '../../src/services/projectStore';
+import type { ProjectConfig } from '../../src/types/project';
 
 vi.mock('../../src/services/netlifyClient', () => ({
   createSite: vi.fn(),
@@ -113,6 +115,28 @@ describe('GET /api/admin/projects/:slug', () => {
   it('returns 404 for an unknown project', async () => {
     const res = await request(buildApp()).get('/api/admin/projects/unknown');
     expect(res.status).toBe(404);
+  });
+});
+
+describe('PATCH /api/admin/projects/:slug', () => {
+  it('rejects a languages field that is not an array of strings', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: null,
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+
+    const res = await request(buildApp()).patch('/api/admin/projects/le-basilic').send({ languages: 'fr' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_LANGUAGES');
   });
 });
 

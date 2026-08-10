@@ -16,10 +16,10 @@ describe('admin auth routes', () => {
     passwordHash = await hashPassword('correct horse battery staple');
   });
 
-  function buildApp() {
+  function buildApp(secureCookies = false) {
     const app = express();
     app.use(express.json());
-    app.use('/api/admin', createAdminAuthRouter(secret, passwordHash));
+    app.use('/api/admin', createAdminAuthRouter(secret, passwordHash, secureCookies));
     app.use(errorHandler);
     return app;
   }
@@ -52,5 +52,15 @@ describe('admin auth routes', () => {
     expect(res.status).toBe(200);
     const setCookie = res.headers['set-cookie']?.[0] ?? '';
     expect(setCookie).toContain(`${ADMIN_SESSION_COOKIE}=;`);
+  });
+
+  it('sets the Secure attribute on the session cookie when secureCookies is true', async () => {
+    const res = await request(buildApp(true))
+      .post('/api/admin/login')
+      .send({ password: 'correct horse battery staple' });
+
+    expect(res.status).toBe(200);
+    const setCookie = res.headers['set-cookie']?.[0] ?? '';
+    expect(/secure/i.test(setCookie)).toBe(true);
   });
 });

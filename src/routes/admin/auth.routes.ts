@@ -5,7 +5,7 @@ import { asyncHandler, HttpError } from '../../middleware/errorHandler';
 import { ADMIN_SESSION_COOKIE } from '../../middleware/adminAuth';
 import { SESSION_TTL_SECONDS } from '../../config/constants';
 
-export function createAdminAuthRouter(sessionSecret: string, adminPasswordHash: string): Router {
+export function createAdminAuthRouter(sessionSecret: string, adminPasswordHash: string, secureCookies: boolean): Router {
   const router = Router();
 
   router.post(
@@ -22,6 +22,7 @@ export function createAdminAuthRouter(sessionSecret: string, adminPasswordHash: 
       const token = signSession({ role: 'admin' as const }, sessionSecret, SESSION_TTL_SECONDS, 'admin');
       res.cookie(ADMIN_SESSION_COOKIE, token, {
         httpOnly: true,
+        secure: secureCookies,
         sameSite: 'lax',
         maxAge: SESSION_TTL_SECONDS * 1000,
       });
@@ -30,7 +31,7 @@ export function createAdminAuthRouter(sessionSecret: string, adminPasswordHash: 
   );
 
   router.post('/logout', (_req, res) => {
-    res.clearCookie(ADMIN_SESSION_COOKIE);
+    res.clearCookie(ADMIN_SESSION_COOKIE, { secure: secureCookies });
     res.json({ ok: true });
   });
 

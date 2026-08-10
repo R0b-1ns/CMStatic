@@ -34,7 +34,14 @@ function buildApp() {
     stagingRoot: path.join(root, 'staging'),
     netlifyApiToken: 'fake-token',
     publicDir: path.join(root, 'public'),
+    secureCookies: false,
   });
+}
+
+async function loginAndGetCookie(app: ReturnType<typeof buildApp>): Promise<string> {
+  const loginRes = await request(app).post('/api/admin/login').send({ password: 'correct horse battery staple' });
+  const setCookie = loginRes.headers['set-cookie']?.[0] ?? '';
+  return setCookie.match(new RegExp(`${ADMIN_SESSION_COOKIE}=([^;]+)`))?.[1] ?? '';
 }
 
 describe('createApp', () => {
@@ -71,6 +78,43 @@ describe('createApp', () => {
 
     const res = await request(app)
       .get('/api/admin/projects/unknown')
+      .set('Cookie', `${ADMIN_SESSION_COOKIE}=${token}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('PROJECT_NOT_FOUND');
+  });
+
+  it('returns a JSON 404 for a request to a completely unmatched API path, via the catch-all handler', async () => {
+    const app = buildApp();
+    const token = await loginAndGetCookie(app);
+
+    const res = await request(app)
+      .get('/api/totally-made-up-route')
+      .set('Cookie', `${ADMIN_SESSION_COOKIE}=${token}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('routes an unknown-project history request to the history router (not shadowed by the projects router)', async () => {
+    const app = buildApp();
+    const loginRes = await request(app).post('/api/admin/login').send({ password: 'correct horse battery staple' });
+    const setCookie = loginRes.headers['set-cookie']?.[0] ?? '';
+    const token = setCookie.match(new RegExp(`${ADMIN_SESSION_COOKIE}=([^;]+)`))?.[1] ?? '';
+
+    const res = await request(app)
+      .get('/api/admin/projects/unknown/history')
+      .set('Cookie', `${ADMIN_SESSION_COOKIE}=${token}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('PROJECT_NOT_FOUND');
+  });
+
+  it('routes an unknown-project export request to the export router (not shadowed by the projects router)', async () => {
+    const app = buildApp();
+    const loginRes = await request(app).post('/api/admin/login').send({ password: 'correct horse battery staple' });
+    const setCookie = loginRes.headers['set-cookie']?.[0] ?? '';
+    const token = setCookie.match(new RegExp(`${ADMIN_SESSION_COOKIE}=([^;]+)`))?.[1] ?? '';
+
+    const res = await request(app)
+      .get('/api/admin/projects/unknown/export')
       .set('Cookie', `${ADMIN_SESSION_COOKIE}=${token}`);
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('PROJECT_NOT_FOUND');

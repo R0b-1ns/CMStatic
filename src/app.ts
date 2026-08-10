@@ -1,7 +1,7 @@
 // src/app.ts
 import express, { type Express } from 'express';
 import cookieParser from 'cookie-parser';
-import { errorHandler } from './middleware/errorHandler';
+import { errorHandler, HttpError } from './middleware/errorHandler';
 import { createAdminAuthMiddleware } from './middleware/adminAuth';
 import { createAdminAuthRouter } from './routes/admin/auth.routes';
 import { createProjectsRouter } from './routes/admin/projects.routes';
@@ -16,15 +16,21 @@ export interface AppConfig {
   stagingRoot: string;
   netlifyApiToken: string;
   publicDir: string;
+  secureCookies: boolean;
 }
 
 export function createApp(config: AppConfig): Express {
   const app = express();
-  app.use(express.json());
+  // Higher than Express's 100kb default: POST /api/admin/projects carries the
+  // full scanned ContentMap for potentially multi-page, multi-language sites.
+  app.use(express.json({ limit: '5mb' }));
   app.use(cookieParser());
   app.use(express.static(config.publicDir));
 
-  app.use('/api/admin', createAdminAuthRouter(config.sessionSecret, config.adminPasswordHash));
+  app.use(
+    '/api/admin',
+    createAdminAuthRouter(config.sessionSecret, config.adminPasswordHash, config.secureCookies)
+  );
 
   const adminAuth = createAdminAuthMiddleware(config.sessionSecret);
   const projectsDeps = {
@@ -41,6 +47,10 @@ export function createApp(config: AppConfig): Express {
     createHistoryRouter({ projectsRoot: config.projectsRoot, netlifyApiToken: config.netlifyApiToken })
   );
   app.use('/api/admin/projects', adminAuth, createExportRouter({ projectsRoot: config.projectsRoot }));
+
+  app.use('/api', (_req, _res, next) => {
+    next(new HttpError(404, 'NOT_FOUND', 'Route introuvable'));
+  });
 
   app.use(errorHandler);
 

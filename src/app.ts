@@ -1,0 +1,48 @@
+// src/app.ts
+import express, { type Express } from 'express';
+import cookieParser from 'cookie-parser';
+import { errorHandler } from './middleware/errorHandler';
+import { createAdminAuthMiddleware } from './middleware/adminAuth';
+import { createAdminAuthRouter } from './routes/admin/auth.routes';
+import { createProjectsRouter } from './routes/admin/projects.routes';
+import { createHistoryRouter } from './routes/admin/history.routes';
+import { createExportRouter } from './routes/admin/export.routes';
+
+export interface AppConfig {
+  sessionSecret: string;
+  adminPasswordHash: string;
+  projectsRoot: string;
+  registryPath: string;
+  stagingRoot: string;
+  netlifyApiToken: string;
+  publicDir: string;
+}
+
+export function createApp(config: AppConfig): Express {
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  app.use(express.static(config.publicDir));
+
+  app.use('/api/admin', createAdminAuthRouter(config.sessionSecret, config.adminPasswordHash));
+
+  const adminAuth = createAdminAuthMiddleware(config.sessionSecret);
+  const projectsDeps = {
+    projectsRoot: config.projectsRoot,
+    registryPath: config.registryPath,
+    stagingRoot: config.stagingRoot,
+    netlifyApiToken: config.netlifyApiToken,
+  };
+
+  app.use('/api/admin/projects', adminAuth, createProjectsRouter(projectsDeps));
+  app.use(
+    '/api/admin/projects',
+    adminAuth,
+    createHistoryRouter({ projectsRoot: config.projectsRoot, netlifyApiToken: config.netlifyApiToken })
+  );
+  app.use('/api/admin/projects', adminAuth, createExportRouter({ projectsRoot: config.projectsRoot }));
+
+  app.use(errorHandler);
+
+  return app;
+}

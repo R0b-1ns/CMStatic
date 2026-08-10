@@ -1,0 +1,78 @@
+// tests/unit/app.test.ts
+import request from 'supertest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { createApp } from '../../src/app';
+import { hashPassword } from '../../src/utils/password';
+import { ADMIN_SESSION_COOKIE } from '../../src/middleware/adminAuth';
+
+vi.mock('../../src/services/netlifyClient', () => ({
+  createSite: vi.fn(),
+  deploySite: vi.fn(),
+}));
+
+let root: string;
+let passwordHash: string;
+
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-app-'));
+  passwordHash = await hashPassword('correct horse battery staple');
+});
+
+afterEach(async () => {
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+function buildApp() {
+  return createApp({
+    sessionSecret: 'test-secret',
+    adminPasswordHash: passwordHash,
+    projectsRoot: path.join(root, 'projects'),
+    registryPath: path.join(root, 'projects.json'),
+    stagingRoot: path.join(root, 'staging'),
+    netlifyApiToken: 'fake-token',
+    publicDir: path.join(root, 'public'),
+  });
+}
+
+describe('createApp', () => {
+  it('rejects an unauthenticated request to a protected admin route', async () => {
+    const res = await request(buildApp()).get('/api/admin/projects');
+    expect(res.status).toBe(401);
+  });
+
+  it('allows access to the protected route after logging in', async () => {
+    const app = buildApp();
+    const loginRes = await request(app).post('/api/admin/login').send({ password: 'correct horse battery staple' });
+    const setCookie = loginRes.headers['set-cookie']?.[0] ?? '';
+    const token = setCookie.match(new RegExp(`${ADMIN_SESSION_COOKIE}=([^;]+)`))?.[1] ?? '';
+
+    const res = await request(app).get('/api/admin/projects').set('Cookie', `${ADMIN_SESSION_COOKIE}=${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ projects: [] });
+  });
+
+  it('serves static files from the configured public directory', async () => {
+    await fs.mkdir(path.join(root, 'public'), { recursive: true });
+    await fs.writeFile(path.join(root, 'public', 'hello.txt'), 'hi', 'utf-8');
+
+    const res = await request(buildApp()).get('/hello.txt');
+    expect(res.status).toBe(200);
+    expect(res.text).toBe('hi');
+  });
+
+  it('returns a JSON 404 error shape for an unknown API route, via the centralized error handler', async () => {
+    const app = buildApp();
+    const loginRes = await request(app).post('/api/admin/login').send({ password: 'correct horse battery staple' });
+    const setCookie = loginRes.headers['set-cookie']?.[0] ?? '';
+    const token = setCookie.match(new RegExp(`${ADMIN_SESSION_COOKIE}=([^;]+)`))?.[1] ?? '';
+
+    const res = await request(app)
+      .get('/api/admin/projects/unknown')
+      .set('Cookie', `${ADMIN_SESSION_COOKIE}=${token}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('PROJECT_NOT_FOUND');
+  });
+});

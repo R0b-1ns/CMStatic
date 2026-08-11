@@ -76,12 +76,19 @@ export function createApp(config: AppConfig): Express {
     })
   );
 
+  // Mounted on a path that actually carries :slug — middleware attached via
+  // app.use(path, fn) only ever sees req.params from its OWN mount path, so a
+  // bare '/api/edit' mount would leave req.params.slug undefined inside
+  // clientAuth and 403 every legitimate session. Mounted once, before (and
+  // therefore guarding) all three protected editor routers; the public
+  // request-link route above is already mounted earlier and stays reachable.
   const clientAuth = createClientAuthMiddleware(config.sessionSecret);
-  app.use('/api/edit', clientAuth, createContentRouter({ projectsRoot: config.projectsRoot }));
-  app.use('/api/edit', clientAuth, createImagesRouter({ projectsRoot: config.projectsRoot }));
+  app.use('/api/edit/:slug', clientAuth);
+
+  app.use('/api/edit', createContentRouter({ projectsRoot: config.projectsRoot }));
+  app.use('/api/edit', createImagesRouter({ projectsRoot: config.projectsRoot }));
   app.use(
     '/api/edit',
-    clientAuth,
     createPublishRouter({ projectsRoot: config.projectsRoot, netlifyApiToken: config.netlifyApiToken })
   );
 

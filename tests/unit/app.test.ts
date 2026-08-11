@@ -4,11 +4,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import sharp from 'sharp';
 import { createApp } from '../../src/app';
 import { hashPassword } from '../../src/utils/password';
 import { ADMIN_SESSION_COOKIE } from '../../src/middleware/adminAuth';
 import { CLIENT_SESSION_COOKIE } from '../../src/middleware/clientAuth';
 import { signSession } from '../../src/utils/jwt';
+import { writeConfig, writeContent, getProjectDir } from '../../src/services/projectStore';
+import type { ProjectConfig } from '../../src/types/project';
 
 vi.mock('../../src/services/netlifyClient', async () => {
   const actual = await vi.importActual<typeof import('../../src/services/netlifyClient')>(
@@ -20,6 +23,7 @@ vi.mock('../../src/services/netlifyClient', async () => {
     deploySite: vi.fn(),
   };
 });
+import { deploySite } from '../../src/services/netlifyClient';
 
 let root: string;
 let passwordHash: string;
@@ -154,5 +158,78 @@ describe('createApp', () => {
   it('allows a magic-link request without any session (public endpoint)', async () => {
     const res = await request(buildApp()).post('/api/edit/le-basilic/request-link').send({ email: 'x@y.com' });
     expect(res.status).toBe(200);
+  });
+
+  // The three tests below are the ones that would have caught the clientAuth
+  // mount bug: the guard used to be attached at '/api/edit' (no :slug segment),
+  // so req.params.slug was always undefined inside it and every valid session
+  // was rejected with a 403. Only a full-stack success path proves the mount.
+  describe('with a valid matching client session', () => {
+    const projectConfig: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr', 'en'],
+      defaultLanguage: 'fr',
+      authorizedEmails: ['client@lebasilic.fr'],
+      netlify: { siteId: 'site-1', siteName: 'le-basilic', url: 'https://le-basilic.netlify.app' },
+      lastPublishedAt: null,
+    };
+
+    function clientCookie(): string {
+      const token = signSession({ slug: 'le-basilic', email: 'client@lebasilic.fr' }, 'test-secret', 3600, 'client');
+      return `${CLIENT_SESSION_COOKIE}=${token}`;
+    }
+
+    async function seedProject(): Promise<void> {
+      const projectsRoot = path.join(root, 'projects');
+      await writeConfig('le-basilic', projectConfig, projectsRoot);
+      await writeContent('le-basilic', { 'hero.title': { fr: 'Bienvenue' } }, projectsRoot);
+      const sourceDir = path.join(getProjectDir('le-basilic', projectsRoot), 'source');
+      await fs.mkdir(sourceDir, { recursive: true });
+      await fs.writeFile(path.join(sourceDir, 'index.html'), '<h1 data-edit="hero.title">x</h1>', 'utf-8');
+    }
+
+    it('serves GET /api/edit/:slug/content with 200', async () => {
+      await seedProject();
+
+      const res = await request(buildApp()).get('/api/edit/le-basilic/content').set('Cookie', clientCookie());
+
+      expect(res.status).toBe(200);
+      expect(res.body.content).toEqual({ 'hero.title': { fr: 'Bienvenue' } });
+    });
+
+    it('accepts POST /api/edit/:slug/images with 200', async () => {
+      await seedProject();
+      const imageBuffer = await sharp({
+        create: { width: 20, height: 20, channels: 3, background: { r: 255, g: 0, b: 0 } },
+      })
+        .png()
+        .toBuffer();
+
+      const res = await request(buildApp())
+        .post('/api/edit/le-basilic/images')
+        .set('Cookie', clientCookie())
+        .field('key', 'hero.image')
+        .attach('image', imageBuffer, 'hero.png');
+
+      expect(res.status).toBe(200);
+      expect(res.body.path).toMatch(/^\/assets\/shared\//);
+    });
+
+    it('accepts POST /api/edit/:slug/publish with 200', async () => {
+      await seedProject();
+      vi.mocked(deploySite).mockResolvedValue({
+        deployId: 'd1',
+        state: 'uploading',
+        deployUrl: 'https://x.netlify.app',
+      });
+
+      const res = await request(buildApp()).post('/api/edit/le-basilic/publish').set('Cookie', clientCookie());
+
+      expect(res.status).toBe(200);
+      expect(res.body.ok).toBe(true);
+      expect(res.body.lastPublishedAt).not.toBeNull();
+    });
   });
 });

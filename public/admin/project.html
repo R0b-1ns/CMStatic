@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>CMStatic — Détail du projet</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/admin/css/admin.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>CMStatic</h1>
+    <a href="/admin/index.html" class="secondary button">← Retour</a>
+  </header>
+  <main>
+    <h2 id="project-name">…</h2>
+    <p><a id="live-url-link" href="#" target="_blank" rel="noopener" hidden>Voir le site en ligne →</a></p>
+    <p><a id="editor-link" href="#">Lien éditeur client →</a></p>
+
+    <section class="card">
+      <h3>Configuration</h3>
+      <form id="config-form">
+        <label for="languages">Langues (codes séparés par des virgules)</label>
+        <input type="text" id="languages" name="languages" />
+
+        <label for="authorizedEmails">Emails autorisés</label>
+        <input type="text" id="authorizedEmails" name="authorizedEmails" />
+
+        <p id="config-error" class="error" hidden></p>
+        <p id="config-success" class="success" hidden>Configuration mise à jour.</p>
+        <button type="submit">Enregistrer</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3>Contenu actuel</h3>
+      <ul id="content-list" class="detected-list"></ul>
+    </section>
+
+    <section class="card">
+      <h3>Historique de publication</h3>
+      <p id="history-empty" class="muted" hidden>Aucun historique pour l'instant.</p>
+      <ul id="history-list"></ul>
+    </section>
+
+    <section class="card">
+      <h3>Export</h3>
+      <p class="muted">Télécharge une archive zip autonome du site (toutes langues, prête à héberger ailleurs).</p>
+      <a id="export-link" href="#" class="button">Exporter le site</a>
+    </section>
+
+    <section class="card danger-zone">
+      <h3>Zone de danger</h3>
+      <p class="muted">
+        Supprime définitivement les données locales de ce projet. Le site Netlify n'est pas supprimé
+        automatiquement — supprimez-le manuellement depuis le tableau de bord Netlify si besoin.
+      </p>
+      <button id="delete-btn" class="danger">Supprimer le projet</button>
+    </section>
+  </main>
+  <script src="/admin/js/admin-api.js"></script>
+  <script src="/admin/js/project-detail.js"></script>
+</body>
+</html>

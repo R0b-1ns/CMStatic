@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>CMStatic — Tableau de bord</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/admin/css/admin.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>CMStatic</h1>
+    <button id="logout-btn" class="secondary">Se déconnecter</button>
+  </header>
+  <main>
+    <div class="page-header">
+      <h2>Mes projets</h2>
+      <a href="/admin/new-project.html" class="button">+ Nouveau projet</a>
+    </div>
+    <p id="empty-state" class="muted" hidden>Aucun projet pour l'instant. Créez-en un pour commencer.</p>
+    <table id="projects-table" class="data-table" hidden>
+      <thead>
+        <tr>
+          <th>Nom</th>
+          <th>Langues</th>
+          <th>Créé le</th>
+          <th>Dernière publication</th>
+          <th>Site</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="projects-body"></tbody>
+    </table>
+  </main>
+  <script src="/admin/js/admin-api.js"></script>
+  <script src="/admin/js/dashboard.js"></script>
+</body>
+</html>

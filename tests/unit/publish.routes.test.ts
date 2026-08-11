@@ -44,7 +44,7 @@ const config: ProjectConfig = {
 };
 
 describe('POST /api/edit/:slug/publish', () => {
-  it('publishes the site and returns the updated config', async () => {
+  it('publishes the site and returns only the client-safe publish summary', async () => {
     await writeConfig('le-basilic', config, projectsRoot);
     await writeContent('le-basilic', { 'hero.title': { fr: 'Bienvenue' } }, projectsRoot);
     const sourceDir = path.join(getProjectDir('le-basilic', projectsRoot), 'source');
@@ -56,7 +56,14 @@ describe('POST /api/edit/:slug/publish', () => {
     const res = await request(buildApp()).post('/api/edit/le-basilic/publish');
 
     expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
     expect(res.body.lastPublishedAt).not.toBeNull();
+    expect(res.body.url).toBe('https://le-basilic.netlify.app');
+    // The full ProjectConfig must never reach the client: authorizedEmails would
+    // expose every other client on the project, and netlify.siteId is internal.
+    expect(res.body.authorizedEmails).toBeUndefined();
+    expect(res.body.netlify).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain('site-1');
   });
 
   it('surfaces a clear error when the project has no Netlify site', async () => {

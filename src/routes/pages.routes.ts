@@ -26,9 +26,17 @@ export function createPagesRouter(deps: PagesRouterDeps): Router {
 
       const consumed = token ? consumeToken(token) : null;
       let authorized = false;
-      if (consumed && consumed.slug === slug && (await projectExists(slug, deps.projectsRoot))) {
-        const config = await readConfig(slug, deps.projectsRoot);
-        authorized = config.authorizedEmails.some((e) => e.toLowerCase() === consumed.email.toLowerCase());
+      try {
+        if (consumed && consumed.slug === slug && (await projectExists(slug, deps.projectsRoot))) {
+          const config = await readConfig(slug, deps.projectsRoot);
+          authorized = config.authorizedEmails.some((e) => e.toLowerCase() === consumed.email.toLowerCase());
+        }
+      } catch {
+        // This route is browser-facing: ANY verification failure — including an
+        // unexpected one such as a corrupt config.json or an unsafe slug — must
+        // end in the ?linkError=1 redirect, never a raw JSON error blob from the
+        // generic error handler.
+        authorized = false;
       }
 
       if (!consumed || consumed.slug !== slug || !authorized) {

@@ -91,6 +91,30 @@ describe('GET /edit/:slug/verify', () => {
     expect(res.headers.location).toBe('/edit/le-basilic?linkError=1');
   });
 
+  it('redirects with a linkError flag when the project no longer exists', async () => {
+    // No writeConfig: the project directory was deleted after the link was sent.
+    const token = createToken('deleted-project', 'client@lebasilic.fr');
+
+    const res = await request(buildApp()).get(`/edit/deleted-project/verify?token=${token}`);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('/edit/deleted-project?linkError=1');
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('redirects with a linkError flag (never a raw JSON error) when reading the config fails', async () => {
+    const projectDir = path.join(projectsRoot, 'le-basilic');
+    await fs.mkdir(projectDir, { recursive: true });
+    await fs.writeFile(path.join(projectDir, 'config.json'), '{ this is not valid json', 'utf-8');
+    const token = createToken('le-basilic', 'client@lebasilic.fr');
+
+    const res = await request(buildApp()).get(`/edit/le-basilic/verify?token=${token}`);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('/edit/le-basilic?linkError=1');
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
   it('redirects with a linkError flag when the email is no longer authorized', async () => {
     await writeConfig('le-basilic', config, projectsRoot);
     const token = createToken('le-basilic', 'removed@lebasilic.fr');

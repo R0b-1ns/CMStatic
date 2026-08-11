@@ -34,7 +34,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     netlifyApiToken: source.NETLIFY_API_TOKEN!,
     resendApiKey: source.RESEND_API_KEY!,
     resendFromEmail: source.RESEND_FROM_EMAIL!,
-    publicBaseUrl: source.PUBLIC_BASE_URL!,
+    // Trailing slash stripped so magic-link URLs built as `${publicBaseUrl}/edit/...`
+    // never come out with a double slash.
+    publicBaseUrl: source.PUBLIC_BASE_URL!.replace(/\/$/, ''),
     port,
   };
 }

@@ -12,6 +12,16 @@ export interface EditorAuthRouterDeps {
   publicBaseUrl: string;
 }
 
+/**
+ * Cheap shape check mirroring what assertSafeSlug (src/services/projectStore.ts)
+ * accepts: a single path segment that does not start with a dot. Any slug
+ * matching this also passes assertSafeSlug, so nothing malformed ever reaches
+ * the filesystem layer — where it would throw a plain Error and escape as a raw
+ * 500 with an internal message, breaking this route's uniform-response
+ * invariant. A non-matching slug is simply treated as "no such project".
+ */
+const SAFE_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 export function createEditorAuthRouter(deps: EditorAuthRouterDeps): Router {
   const router = Router();
 
@@ -26,7 +36,7 @@ export function createEditorAuthRouter(deps: EditorAuthRouterDeps): Router {
       }
       const normalizedEmail = email.trim().toLowerCase();
 
-      if (await projectExists(slug, deps.projectsRoot)) {
+      if (SAFE_SLUG_PATTERN.test(slug) && (await projectExists(slug, deps.projectsRoot))) {
         const config = await readConfig(slug, deps.projectsRoot);
         const authorized = config.authorizedEmails.some((e) => e.toLowerCase() === normalizedEmail);
         if (authorized) {

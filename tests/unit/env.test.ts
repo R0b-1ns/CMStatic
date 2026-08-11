@@ -38,6 +38,12 @@ describe('loadEnv', () => {
     expect(() => loadEnv(rest)).toThrow(/PUBLIC_BASE_URL/);
   });
 
+  it('strips a trailing slash from PUBLIC_BASE_URL so magic-link URLs have no double slash', () => {
+    expect(loadEnv({ ...validEnv, PUBLIC_BASE_URL: 'http://localhost:3000/' }).publicBaseUrl).toBe(
+      'http://localhost:3000'
+    );
+  });
+
   it('throws when PORT is not a valid number', () => {
     expect(() => loadEnv({ ...validEnv, PORT: 'not-a-number' })).toThrow(/PORT/);
   });

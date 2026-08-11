@@ -91,6 +91,16 @@ describe('POST /api/edit/:slug/request-link', () => {
     expect(sendMagicLinkEmail).not.toHaveBeenCalled();
   });
 
+  it('returns the same ok response for a path-traversal slug, never a raw 500', async () => {
+    const res = await request(buildApp())
+      .post(`/api/edit/${encodeURIComponent('../../etc')}/request-link`)
+      .send({ email: 'client@lebasilic.fr' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(sendMagicLinkEmail).not.toHaveBeenCalled();
+  });
+
   it('rejects a request with no email', async () => {
     const res = await request(buildApp()).post('/api/edit/le-basilic/request-link').send({});
     expect(res.status).toBe(400);

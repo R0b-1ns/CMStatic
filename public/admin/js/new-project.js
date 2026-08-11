@@ -2,15 +2,10 @@ let scanResult = null;
 let projectName = '';
 let defaultLanguage = 'fr';
 
-function escapeHtml(value) {
-  const div = document.createElement('div');
-  div.textContent = value;
-  return div.innerHTML;
-}
-
 document.getElementById('upload-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const errorEl = document.getElementById('upload-error');
+  const submitBtn = event.target.querySelector('button[type="submit"]');
   errorEl.hidden = true;
 
   projectName = document.getElementById('name').value.trim();
@@ -28,6 +23,10 @@ document.getElementById('upload-form').addEventListener('submit', async (event) 
   formData.append('site', file);
   formData.append('defaultLanguage', defaultLanguage);
 
+  submitBtn.disabled = true;
+  const originalText = submitBtn.textContent;
+  submitBtn.textContent = 'Analyse en cours…';
+
   try {
     scanResult = await AdminApi.scanUpload(formData);
     renderDetected();
@@ -36,6 +35,9 @@ document.getElementById('upload-form').addEventListener('submit', async (event) 
   } catch (err) {
     errorEl.textContent = err.message;
     errorEl.hidden = false;
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalText;
   }
 });
 
@@ -51,7 +53,7 @@ function renderDetected() {
       const isImage = scanResult.imageKeys.includes(key);
       const entry = scanResult.content[key] || {};
       const value = isImage ? entry.shared || '(vide)' : entry[defaultLanguage] || '(vide)';
-      return `<li><strong>${escapeHtml(key)}</strong> ${isImage ? '(image)' : ''} — ${escapeHtml(value)}</li>`;
+      return `<li><strong>${AdminApi.escapeHtml(key)}</strong> ${isImage ? '(image)' : ''} — ${AdminApi.escapeHtml(value)}</li>`;
     })
     .join('');
 }
@@ -59,6 +61,7 @@ function renderDetected() {
 document.getElementById('config-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const errorEl = document.getElementById('create-error');
+  const submitBtn = event.target.querySelector('button[type="submit"]');
   errorEl.hidden = true;
 
   const extraLanguages = document
@@ -74,6 +77,10 @@ document.getElementById('config-form').addEventListener('submit', async (event) 
     .map((e) => e.trim())
     .filter(Boolean);
 
+  submitBtn.disabled = true;
+  const originalText = submitBtn.textContent;
+  submitBtn.textContent = 'Création en cours…';
+
   try {
     const project = await AdminApi.createProject({
       stagingId: scanResult.stagingId,
@@ -87,5 +94,8 @@ document.getElementById('config-form').addEventListener('submit', async (event) 
   } catch (err) {
     errorEl.textContent = err.message;
     errorEl.hidden = false;
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = originalText;
   }
 });

@@ -7,11 +7,19 @@ import os from 'node:os';
 import { createApp } from '../../src/app';
 import { hashPassword } from '../../src/utils/password';
 import { ADMIN_SESSION_COOKIE } from '../../src/middleware/adminAuth';
+import { CLIENT_SESSION_COOKIE } from '../../src/middleware/clientAuth';
+import { signSession } from '../../src/utils/jwt';
 
-vi.mock('../../src/services/netlifyClient', () => ({
-  createSite: vi.fn(),
-  deploySite: vi.fn(),
-}));
+vi.mock('../../src/services/netlifyClient', async () => {
+  const actual = await vi.importActual<typeof import('../../src/services/netlifyClient')>(
+    '../../src/services/netlifyClient'
+  );
+  return {
+    ...actual,
+    createSite: vi.fn(),
+    deploySite: vi.fn(),
+  };
+});
 
 let root: string;
 let passwordHash: string;
@@ -19,6 +27,8 @@ let passwordHash: string;
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-app-'));
   passwordHash = await hashPassword('correct horse battery staple');
+  await fs.mkdir(path.join(root, 'public', 'editor'), { recursive: true });
+  await fs.writeFile(path.join(root, 'public', 'editor', 'index.html'), '<html><body>Editor</body></html>', 'utf-8');
 });
 
 afterEach(async () => {
@@ -35,6 +45,9 @@ function buildApp() {
     netlifyApiToken: 'fake-token',
     publicDir: path.join(root, 'public'),
     secureCookies: false,
+    resendApiKey: 'fake-resend-key',
+    resendFromEmail: 'no-reply@example.com',
+    publicBaseUrl: 'http://localhost:3000',
   });
 }
 
@@ -118,5 +131,28 @@ describe('createApp', () => {
       .set('Cookie', `${ADMIN_SESSION_COOKIE}=${token}`);
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('PROJECT_NOT_FOUND');
+  });
+
+  it('serves the editor page for any slug without requiring authentication', async () => {
+    const res = await request(buildApp()).get('/edit/le-basilic');
+    expect(res.status).toBe(200);
+  });
+
+  it('rejects an unauthenticated request to a protected editor API route', async () => {
+    const res = await request(buildApp()).get('/api/edit/le-basilic/content');
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects a client session scoped to a different project (cross-project isolation)', async () => {
+    const token = signSession({ slug: 'other-project', email: 'x@y.com' }, 'test-secret', 3600, 'client');
+    const res = await request(buildApp())
+      .get('/api/edit/le-basilic/content')
+      .set('Cookie', `${CLIENT_SESSION_COOKIE}=${token}`);
+    expect(res.status).toBe(403);
+  });
+
+  it('allows a magic-link request without any session (public endpoint)', async () => {
+    const res = await request(buildApp()).post('/api/edit/le-basilic/request-link').send({ email: 'x@y.com' });
+    expect(res.status).toBe(200);
   });
 });

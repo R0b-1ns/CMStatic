@@ -1,7 +1,8 @@
 import rateLimit from 'express-rate-limit';
+import type { RequestHandler } from 'express';
 import { MAGIC_LINK_RATE_LIMIT_WINDOW_MS, MAGIC_LINK_RATE_LIMIT_MAX } from '../config/constants';
 
-export function createMagicLinkRateLimiter() {
+export function createMagicLinkRateLimiter(): RequestHandler {
   return rateLimit({
     windowMs: MAGIC_LINK_RATE_LIMIT_WINDOW_MS,
     max: MAGIC_LINK_RATE_LIMIT_MAX,

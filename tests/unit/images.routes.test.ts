@@ -31,7 +31,7 @@ const config: ProjectConfig = {
   name: 'Le Basilic',
   slug: 'le-basilic',
   createdAt: '2026-06-01T10:00:00.000Z',
-  languages: ['fr'],
+  languages: ['fr', 'en'],
   defaultLanguage: 'fr',
   authorizedEmails: [],
   netlify: null,
@@ -114,6 +114,41 @@ describe('POST /api/edit/:slug/images', () => {
       .post('/api/edit/le-basilic/images')
       .field('key', 'hero.image')
       .attach('image', textBuffer, 'notes.txt');
+
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects a path-traversal lang value and does not write outside the project assets dir', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+    const imageBuffer = await sharp({ create: { width: 10, height: 10, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer();
+    const maliciousLang = '../../../evil';
+
+    const res = await request(buildApp())
+      .post('/api/edit/le-basilic/images')
+      .field('key', 'hero.image')
+      .field('lang', maliciousLang)
+      .attach('image', imageBuffer, 'hero.png');
+
+    expect(res.status).toBe(400);
+
+    const escapedPath = path.resolve(getProjectDir('le-basilic', projectsRoot), 'assets', maliciousLang);
+    await expect(fs.access(escapedPath)).rejects.toThrow();
+  });
+
+  it('rejects a key of "__proto__" to guard against prototype pollution', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+    const imageBuffer = await sharp({ create: { width: 10, height: 10, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer();
+
+    const res = await request(buildApp())
+      .post('/api/edit/le-basilic/images')
+      .field('key', '__proto__')
+      .attach('image', imageBuffer, 'hero.png');
 
     expect(res.status).toBe(400);
   });

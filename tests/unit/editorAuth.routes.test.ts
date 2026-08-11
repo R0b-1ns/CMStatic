@@ -104,4 +104,20 @@ describe('POST /api/edit/:slug/request-link', () => {
     expect(res.status).toBe(200);
     expect(sendMagicLinkEmail).toHaveBeenCalledTimes(1);
   });
+
+  it('still returns the same ok response when Resend fails to send, for a valid (slug, email) pair', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    vi.mocked(sendMagicLinkEmail).mockRejectedValueOnce(new Error('Resend is down'));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await request(buildApp())
+      .post('/api/edit/le-basilic/request-link')
+      .send({ email: 'client@lebasilic.fr' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(sendMagicLinkEmail).toHaveBeenCalledTimes(1);
+
+    consoleErrorSpy.mockRestore();
+  });
 });

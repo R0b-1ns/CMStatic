@@ -32,12 +32,21 @@ export function createEditorAuthRouter(deps: EditorAuthRouterDeps): Router {
         if (authorized) {
           const token = createToken(slug, normalizedEmail);
           const link = `${deps.publicBaseUrl}/edit/${encodeURIComponent(slug)}/verify?token=${token}`;
-          await sendMagicLinkEmail({
-            apiKey: deps.resendApiKey,
-            from: deps.resendFromEmail,
-            to: normalizedEmail,
-            link,
-          });
+          try {
+            await sendMagicLinkEmail({
+              apiKey: deps.resendApiKey,
+              from: deps.resendFromEmail,
+              to: normalizedEmail,
+              link,
+            });
+          } catch (err) {
+            // Never let a Resend failure (bad key, API error, network hiccup) propagate to
+            // errorHandler: a 502 there would only ever occur for a genuinely valid
+            // (slug, email) pair, making the status/body itself an oracle that leaks
+            // exactly the distinction this endpoint must hide. Log server-side instead
+            // and fall through to the same {ok:true} response as every other branch.
+            console.error(`Failed to send magic link email for ${slug}:`, err);
+          }
         }
       }
 

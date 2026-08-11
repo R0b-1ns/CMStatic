@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
 import { readConfig, readContent, writeContent } from '../../services/projectStore';
+import { assertSafeContentKey, assertKnownLang } from '../../utils/contentValidation';
 
 export interface ContentRouterDeps {
   projectsRoot: string;
@@ -27,6 +28,12 @@ export function createContentRouter(deps: ContentRouterDeps): Router {
       if (!key || !lang || typeof value !== 'string') {
         throw new HttpError(400, 'INVALID_UPDATE', 'Clé, langue et valeur requises');
       }
+      // Same two guards as the sibling images route: `key` is used as an object
+      // index and `lang` selects a language slot, both straight from the client.
+      assertSafeContentKey(key);
+      const config = await readConfig(slug, deps.projectsRoot);
+      assertKnownLang(lang, config.languages);
+
       const content = await readContent(slug, deps.projectsRoot);
       content[key] = { ...(content[key] || {}), [lang]: value };
       await writeContent(slug, content, deps.projectsRoot);

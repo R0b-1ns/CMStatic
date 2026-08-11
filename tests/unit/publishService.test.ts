@@ -68,4 +68,58 @@ describe('publishProject', () => {
 
     await expect(publishProject('le-basilic', projectsRoot, 'fake-token')).rejects.toThrow(/site Netlify/);
   });
+
+  it('does not snapshot history when the project has no Netlify site, so repeated failed publishes cannot evict rollbacks', async () => {
+    const config = { ...baseConfig, netlify: null };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', { 'hero.title': { fr: 'Bienvenue' } }, projectsRoot);
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    await fs.mkdir(path.join(projectDir, 'source'), { recursive: true });
+
+    for (let i = 0; i < 3; i += 1) {
+      await expect(publishProject('le-basilic', projectsRoot, 'fake-token')).rejects.toThrow(/site Netlify/);
+    }
+
+    expect(await listHistory(projectDir)).toHaveLength(0);
+  });
+
+  it('copies client-uploaded assets into dist/assets so published pages resolve /assets/... URLs', async () => {
+    await writeConfig('le-basilic', baseConfig, projectsRoot);
+    await writeContent(
+      'le-basilic',
+      { 'hero.image': { shared: '/assets/shared/hero-image-123-abcdef.png' } },
+      projectsRoot
+    );
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    const sourceDir = path.join(projectDir, 'source');
+    await fs.mkdir(sourceDir, { recursive: true });
+    await fs.writeFile(path.join(sourceDir, 'index.html'), '<img data-edit-img="hero.image" src="x.png">', 'utf-8');
+    // Mirrors exactly what the images route leaves behind on disk.
+    const uploadedDir = path.join(projectDir, 'assets', 'shared');
+    await fs.mkdir(uploadedDir, { recursive: true });
+    await fs.writeFile(path.join(uploadedDir, 'hero-image-123-abcdef.png'), Buffer.from('fake-png-bytes'));
+
+    vi.mocked(deploySite).mockResolvedValue({ deployId: 'd1', state: 'uploading', deployUrl: 'https://x.netlify.app' });
+
+    await publishProject('le-basilic', projectsRoot, 'fake-token');
+
+    const copied = path.join(projectDir, 'dist', 'assets', 'shared', 'hero-image-123-abcdef.png');
+    await expect(fs.access(copied)).resolves.toBeUndefined();
+
+    const distHtml = await fs.readFile(path.join(projectDir, 'dist', 'index.html'), 'utf-8');
+    expect(distHtml).toContain('src="/assets/shared/hero-image-123-abcdef.png"');
+  });
+
+  it('publishes a project that has never had an image uploaded (no assets dir) without throwing', async () => {
+    await writeConfig('le-basilic', baseConfig, projectsRoot);
+    await writeContent('le-basilic', { 'hero.title': { fr: 'Bienvenue' } }, projectsRoot);
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    await fs.mkdir(path.join(projectDir, 'source'), { recursive: true });
+    await fs.writeFile(path.join(projectDir, 'source', 'index.html'), '<h1 data-edit="hero.title">x</h1>', 'utf-8');
+
+    vi.mocked(deploySite).mockResolvedValue({ deployId: 'd1', state: 'uploading', deployUrl: 'https://x.netlify.app' });
+
+    await expect(publishProject('le-basilic', projectsRoot, 'fake-token')).resolves.toBeDefined();
+    await expect(fs.access(path.join(projectDir, 'dist', 'assets'))).rejects.toThrow();
+  });
 });

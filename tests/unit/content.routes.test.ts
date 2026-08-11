@@ -96,4 +96,31 @@ describe('PATCH /api/edit/:slug/content', () => {
     const res = await request(buildApp()).patch('/api/edit/le-basilic/content').send({ key: 'hero.title' });
     expect(res.status).toBe(400);
   });
+
+  it('rejects a key of "__proto__" to guard against prototype pollution', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+
+    const res = await request(buildApp())
+      .patch('/api/edit/le-basilic/content')
+      .send({ key: '__proto__', lang: 'fr', value: 'polluted' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_KEY');
+  });
+
+  it('rejects a lang that is not declared in the project config', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+
+    const res = await request(buildApp())
+      .patch('/api/edit/le-basilic/content')
+      .send({ key: 'hero.title', lang: 'de', value: 'Willkommen' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_LANG');
+
+    const check = await request(buildApp()).get('/api/edit/le-basilic/content');
+    expect(check.body.content).toEqual({});
+  });
 });

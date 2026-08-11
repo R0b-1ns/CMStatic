@@ -3,10 +3,12 @@ import multer from 'multer';
 import type { Request, Response, NextFunction } from 'express';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
 import { readConfig, readContent, writeContent, getProjectDir } from '../../services/projectStore';
 import { optimizeImage } from '../../services/imageService';
 import { slugify } from '../../utils/slugify';
+import { assertSafeContentKey, assertKnownLang } from '../../utils/contentValidation';
 import { SHARED_IMAGE_KEY } from '../../config/constants';
 
 export interface ImagesRouterDeps {
@@ -57,16 +59,24 @@ export function createImagesRouter(deps: ImagesRouterDeps): Router {
       if (!key) {
         throw new HttpError(400, 'MISSING_KEY', 'Clé requise');
       }
-      if (['__proto__', 'constructor', 'prototype'].includes(key)) {
-        throw new HttpError(400, 'INVALID_KEY', 'Clé invalide');
-      }
+      assertSafeContentKey(key);
 
       const config = await readConfig(slug, deps.projectsRoot);
-      if (lang !== undefined && !config.languages.includes(lang)) {
-        throw new HttpError(400, 'INVALID_LANG', 'Langue non autorisée');
+      if (lang !== undefined) {
+        assertKnownLang(lang, config.languages);
       }
 
-      const { buffer, format } = await optimizeImage(req.file.buffer);
+      // multer's fileFilter only sees the client-supplied MIME string, which is
+      // trivially spoofed; sharp is what actually inspects the bytes. Without
+      // this catch, garbage sent as image/png surfaces as a raw 500 carrying an
+      // internal libvips message.
+      let optimized;
+      try {
+        optimized = await optimizeImage(req.file.buffer);
+      } catch {
+        throw new HttpError(400, 'INVALID_IMAGE', 'Fichier image invalide');
+      }
+      const { buffer, format } = optimized;
       const langFolder = lang || SHARED_IMAGE_KEY;
       const projectDir = getProjectDir(slug, deps.projectsRoot);
       const assetsDir = path.resolve(projectDir, 'assets', langFolder);
@@ -74,10 +84,15 @@ export function createImagesRouter(deps: ImagesRouterDeps): Router {
         throw new HttpError(400, 'INVALID_PATH', 'Chemin invalide');
       }
       await fs.mkdir(assetsDir, { recursive: true });
-      const filename = `${slugify(key)}-${Date.now()}.${format}`;
+      // Random suffix, not just Date.now(): two uploads for the same key inside
+      // the same millisecond would otherwise collide and silently overwrite.
+      const filename = `${slugify(key)}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${format}`;
       await fs.writeFile(path.join(assetsDir, filename), buffer);
 
-      const relativePath = `assets/${langFolder}/${filename}`;
+      // ROOT-relative (leading slash) on purpose: generateSite copies assets once
+      // into dist/assets/, so a page living at /en/index.html must reference
+      // /assets/... — a bare "assets/..." would resolve to /en/assets/... and 404.
+      const relativePath = `/assets/${langFolder}/${filename}`;
       const content = await readContent(slug, deps.projectsRoot);
       const entry = content[key] || {};
       entry[lang ? lang : SHARED_IMAGE_KEY] = relativePath;

@@ -54,7 +54,9 @@ describe('POST /api/edit/:slug/images', () => {
       .attach('image', imageBuffer, 'hero.jpg');
 
     expect(res.status).toBe(200);
-    expect(res.body.path).toMatch(/^assets\/shared\/hero-image-\d+\.jpe?g$/);
+    // Leading slash: paths stored in content.json are ROOT-relative so they
+    // resolve from dist/assets/ no matter which language subfolder the page is in.
+    expect(res.body.path).toMatch(/^\/assets\/shared\/hero-image-\d+-[0-9a-f]+\.jpe?g$/);
 
     const savedFile = path.join(getProjectDir('le-basilic', projectsRoot), res.body.path);
     await expect(fs.access(savedFile)).resolves.toBeUndefined();
@@ -76,7 +78,29 @@ describe('POST /api/edit/:slug/images', () => {
       .attach('image', imageBuffer, 'hero.png');
 
     expect(res.status).toBe(200);
-    expect(res.body.path).toMatch(/^assets\/en\/hero-image-\d+\.png$/);
+    expect(res.body.path).toMatch(/^\/assets\/en\/hero-image-\d+-[0-9a-f]+\.png$/);
+  });
+
+  it('gives two same-key uploads distinct filenames even within the same millisecond', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+    const imageBuffer = await sharp({ create: { width: 10, height: 10, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer();
+    const app = buildApp();
+
+    const first = await request(app)
+      .post('/api/edit/le-basilic/images')
+      .field('key', 'hero.image')
+      .attach('image', imageBuffer, 'hero.png');
+    const second = await request(app)
+      .post('/api/edit/le-basilic/images')
+      .field('key', 'hero.image')
+      .attach('image', imageBuffer, 'hero.png');
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(second.body.path).not.toBe(first.body.path);
   });
 
   it('rejects a request with no file', async () => {
@@ -116,6 +140,20 @@ describe('POST /api/edit/:slug/images', () => {
       .attach('image', textBuffer, 'notes.txt');
 
     expect(res.status).toBe(400);
+  });
+
+  it('rejects non-image bytes sent with a spoofed image/* Content-Type with 400, not 500', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+    const textBuffer = Buffer.from('this is definitely not a PNG');
+
+    const res = await request(buildApp())
+      .post('/api/edit/le-basilic/images')
+      .field('key', 'hero.image')
+      .attach('image', textBuffer, { filename: 'hero.png', contentType: 'image/png' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_IMAGE');
   });
 
   it('rejects a path-traversal lang value and does not write outside the project assets dir', async () => {

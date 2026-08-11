@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
+import type { Request, Response, NextFunction } from 'express';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
@@ -12,14 +13,41 @@ export interface ImagesRouterDeps {
   projectsRoot: string;
 }
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (!file.mimetype.startsWith('image/')) {
+      cb(new Error('Le fichier doit être une image'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+/**
+ * Wraps multer's single-file upload middleware so that any error it produces
+ * (oversized file, non-image mimetype rejected by fileFilter, etc.) becomes a
+ * clean HttpError(400) instead of an uncaught MulterError/library error that
+ * would otherwise fall through to errorHandler's generic 500 branch.
+ */
+function uploadSingleImage(req: Request, res: Response, next: NextFunction): void {
+  upload.single('image')(req, res, (err: unknown) => {
+    if (err) {
+      const message = err instanceof Error ? err.message : 'Fichier invalide';
+      next(new HttpError(400, 'INVALID_FILE', message));
+      return;
+    }
+    next();
+  });
+}
 
 export function createImagesRouter(deps: ImagesRouterDeps): Router {
   const router = Router();
 
   router.post(
     '/:slug/images',
-    upload.single('image'),
+    uploadSingleImage,
     asyncHandler(async (req, res) => {
       const { slug } = req.params;
       if (!req.file) {

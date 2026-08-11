@@ -91,4 +91,30 @@ describe('POST /api/edit/:slug/images', () => {
     const res = await request(buildApp()).post('/api/edit/le-basilic/images').attach('image', imageBuffer, 'x.png');
     expect(res.status).toBe(400);
   });
+
+  it('rejects an oversized upload with 400 instead of a generic 500', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+    const oversizedBuffer = Buffer.alloc(11 * 1024 * 1024, 1);
+
+    const res = await request(buildApp())
+      .post('/api/edit/le-basilic/images')
+      .field('key', 'hero.image')
+      .attach('image', oversizedBuffer, 'hero.jpg');
+
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects a non-image upload with 400 instead of a raw sharp error', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+    const textBuffer = Buffer.from('this is not an image');
+
+    const res = await request(buildApp())
+      .post('/api/edit/le-basilic/images')
+      .field('key', 'hero.image')
+      .attach('image', textBuffer, 'notes.txt');
+
+    expect(res.status).toBe(400);
+  });
 });

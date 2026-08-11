@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>CMStatic — Nouveau projet</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/admin/css/admin.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>CMStatic</h1>
+    <a href="/admin/index.html" class="secondary button">← Retour</a>
+  </header>
+  <main>
+    <h2>Nouveau projet</h2>
+
+    <section id="step-upload" class="card">
+      <h3>1. Importer le site</h3>
+      <form id="upload-form">
+        <label for="name">Nom du client / projet</label>
+        <input type="text" id="name" name="name" required placeholder="Restaurant Le Basilic" />
+
+        <label for="defaultLanguage">Langue par défaut (code, ex. fr)</label>
+        <input type="text" id="defaultLanguage" name="defaultLanguage" required value="fr" maxlength="5" />
+
+        <label for="site">Fichier zip du site</label>
+        <input type="file" id="site" name="site" accept=".zip" required />
+
+        <p id="upload-error" class="error" hidden></p>
+        <button type="submit">Analyser le site</button>
+      </form>
+    </section>
+
+    <section id="step-review" class="card" hidden>
+      <h3>2. Vérifier et configurer</h3>
+      <p class="muted">Éléments détectés dans le site :</p>
+      <ul id="detected-list" class="detected-list"></ul>
+
+      <form id="config-form">
+        <label for="languages">Langues supplémentaires (codes séparés par des virgules, ex. en, km)</label>
+        <input type="text" id="languages" name="languages" placeholder="en, km" />
+
+        <label for="authorizedEmails">Emails autorisés pour le client (séparés par des virgules)</label>
+        <input type="text" id="authorizedEmails" name="authorizedEmails" placeholder="client@example.com" />
+
+        <p id="create-error" class="error" hidden></p>
+        <button type="submit">Créer le projet</button>
+      </form>
+    </section>
+  </main>
+  <script src="/admin/js/admin-api.js"></script>
+  <script src="/admin/js/new-project.js"></script>
+</body>
+</html>

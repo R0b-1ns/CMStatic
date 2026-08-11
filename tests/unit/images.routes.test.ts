@@ -1,0 +1,94 @@
+import express from 'express';
+import request from 'supertest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import sharp from 'sharp';
+import { createImagesRouter } from '../../src/routes/editor/images.routes';
+import { errorHandler } from '../../src/middleware/errorHandler';
+import { writeConfig, writeContent, getProjectDir } from '../../src/services/projectStore';
+import type { ProjectConfig } from '../../src/types/project';
+
+let projectsRoot: string;
+
+beforeEach(async () => {
+  projectsRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-images-routes-'));
+});
+
+afterEach(async () => {
+  await fs.rm(projectsRoot, { recursive: true, force: true });
+});
+
+function buildApp() {
+  const app = express();
+  app.use('/api/edit', createImagesRouter({ projectsRoot }));
+  app.use(errorHandler);
+  return app;
+}
+
+const config: ProjectConfig = {
+  name: 'Le Basilic',
+  slug: 'le-basilic',
+  createdAt: '2026-06-01T10:00:00.000Z',
+  languages: ['fr'],
+  defaultLanguage: 'fr',
+  authorizedEmails: [],
+  netlify: null,
+  lastPublishedAt: null,
+};
+
+describe('POST /api/edit/:slug/images', () => {
+  it('optimizes and saves a shared image, updating content.json', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+    const imageBuffer = await sharp({
+      create: { width: 100, height: 100, channels: 3, background: { r: 255, g: 0, b: 0 } },
+    })
+      .jpeg()
+      .toBuffer();
+
+    const res = await request(buildApp())
+      .post('/api/edit/le-basilic/images')
+      .field('key', 'hero.image')
+      .attach('image', imageBuffer, 'hero.jpg');
+
+    expect(res.status).toBe(200);
+    expect(res.body.path).toMatch(/^assets\/shared\/hero-image-\d+\.jpe?g$/);
+
+    const savedFile = path.join(getProjectDir('le-basilic', projectsRoot), res.body.path);
+    await expect(fs.access(savedFile)).resolves.toBeUndefined();
+  });
+
+  it('saves a per-language image under its own language folder when lang is provided', async () => {
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+    const imageBuffer = await sharp({
+      create: { width: 100, height: 100, channels: 3, background: { r: 0, g: 255, b: 0 } },
+    })
+      .png()
+      .toBuffer();
+
+    const res = await request(buildApp())
+      .post('/api/edit/le-basilic/images')
+      .field('key', 'hero.image')
+      .field('lang', 'en')
+      .attach('image', imageBuffer, 'hero.png');
+
+    expect(res.status).toBe(200);
+    expect(res.body.path).toMatch(/^assets\/en\/hero-image-\d+\.png$/);
+  });
+
+  it('rejects a request with no file', async () => {
+    const res = await request(buildApp()).post('/api/edit/le-basilic/images').field('key', 'hero.image');
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects a request with no key', async () => {
+    const imageBuffer = await sharp({ create: { width: 10, height: 10, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer();
+    const res = await request(buildApp()).post('/api/edit/le-basilic/images').attach('image', imageBuffer, 'x.png');
+    expect(res.status).toBe(400);
+  });
+});

@@ -1,4 +1,13 @@
 const AdminApi = (() => {
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   async function request(path, options = {}, { redirectOn401 = true } = {}) {
     const res = await fetch(`/api/admin${path}`, {
       ...options,
@@ -31,6 +40,7 @@ const AdminApi = (() => {
   }
 
   return {
+    escapeHtml,
     login: (password) =>
       request('/login', { method: 'POST', body: JSON.stringify({ password }) }, { redirectOn401: false }),
     logout: () => request('/logout', { method: 'POST' }),

@@ -1,8 +1,4 @@
-function escapeHtml(value) {
-  const div = document.createElement('div');
-  div.textContent = value;
-  return div.innerHTML;
-}
+let currentConfig = null;
 
 const params = new URLSearchParams(window.location.search);
 const slug = params.get('slug');
@@ -14,6 +10,7 @@ if (!slug) {
 
 async function loadProject() {
   const { config, content } = await AdminApi.getProject(slug);
+  currentConfig = config;
 
   document.getElementById('project-name').textContent = config.name;
   document.title = `CMStatic — ${config.name}`;
@@ -37,9 +34,9 @@ async function loadProject() {
           .map((key) => {
             const values = content[key];
             const summary = Object.entries(values)
-              .map(([lang, value]) => `${escapeHtml(lang)}: ${escapeHtml(value || '(vide)')}`)
+              .map(([lang, value]) => `${AdminApi.escapeHtml(lang)}: ${AdminApi.escapeHtml(value || '(vide)')}`)
               .join(' · ');
-            return `<li><strong>${escapeHtml(key)}</strong> — ${summary}</li>`;
+            return `<li><strong>${AdminApi.escapeHtml(key)}</strong> — ${summary}</li>`;
           })
           .join('');
 
@@ -63,8 +60,8 @@ async function loadHistory() {
     .map(
       (filename) => `
     <li>
-      ${escapeHtml(filename)}
-      <button type="button" class="rollback-btn secondary" data-filename="${escapeHtml(filename)}">Restaurer cette version</button>
+      ${AdminApi.escapeHtml(filename)}
+      <button type="button" class="rollback-btn secondary" data-filename="${AdminApi.escapeHtml(filename)}">Restaurer cette version</button>
     </li>
   `
     )
@@ -80,11 +77,12 @@ async function loadHistory() {
       btn.disabled = true;
       try {
         await AdminApi.rollback(slug, btn.dataset.filename);
-        await loadProject();
       } catch (err) {
         window.alert(`Échec de la restauration : ${err.message}`);
         btn.disabled = false;
+        return;
       }
+      await loadProject();
     });
   });
 }
@@ -96,11 +94,21 @@ document.getElementById('config-form').addEventListener('submit', async (event) 
   errorEl.hidden = true;
   successEl.hidden = true;
 
-  const languages = document
+  let languages = document
     .getElementById('languages')
     .value.split(',')
     .map((l) => l.trim())
     .filter(Boolean);
+
+  if (languages.length === 0) {
+    errorEl.textContent = 'Au moins une langue est requise';
+    errorEl.hidden = false;
+    return;
+  }
+  if (currentConfig && !languages.includes(currentConfig.defaultLanguage)) {
+    languages = [currentConfig.defaultLanguage, ...languages];
+  }
+
   const authorizedEmails = document
     .getElementById('authorizedEmails')
     .value.split(',')
@@ -108,7 +116,9 @@ document.getElementById('config-form').addEventListener('submit', async (event) 
     .filter(Boolean);
 
   try {
-    await AdminApi.updateProject(slug, { languages, authorizedEmails });
+    const updated = await AdminApi.updateProject(slug, { languages, authorizedEmails });
+    currentConfig = updated;
+    document.getElementById('languages').value = updated.languages.join(', ');
     successEl.hidden = false;
   } catch (err) {
     errorEl.textContent = err.message;
@@ -117,7 +127,11 @@ document.getElementById('config-form').addEventListener('submit', async (event) 
 });
 
 document.getElementById('delete-btn').addEventListener('click', async () => {
-  if (!window.confirm('Supprimer définitivement ce projet ? Cette action est irréversible.')) {
+  if (
+    !window.confirm(
+      'Supprimer définitivement ce projet ? Cette action est irréversible. Le site Netlify ne sera pas supprimé automatiquement.'
+    )
+  ) {
     return;
   }
   try {
@@ -130,5 +144,7 @@ document.getElementById('delete-btn').addEventListener('click', async () => {
 
 loadProject().catch((err) => {
   console.error(err);
-  document.querySelector('main').insertAdjacentHTML('afterbegin', `<p class="error">${escapeHtml(err.message)}</p>`);
+  document
+    .querySelector('main')
+    .insertAdjacentHTML('afterbegin', `<p class="error">${AdminApi.escapeHtml(err.message)}</p>`);
 });

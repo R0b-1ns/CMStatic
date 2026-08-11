@@ -3,12 +3,6 @@ function formatDate(iso) {
   return new Date(iso).toLocaleDateString('fr-FR', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function escapeHtml(value) {
-  const div = document.createElement('div');
-  div.textContent = value;
-  return div.innerHTML;
-}
-
 async function loadProjects() {
   const { projects } = await AdminApi.listProjects();
   const table = document.getElementById('projects-table');
@@ -27,11 +21,11 @@ async function loadProjects() {
     .map(
       (p) => `
     <tr>
-      <td><a href="/admin/project.html?slug=${encodeURIComponent(p.slug)}">${escapeHtml(p.name)}</a></td>
-      <td>${p.languages.map(escapeHtml).join(', ')}</td>
+      <td><a href="/admin/project.html?slug=${encodeURIComponent(p.slug)}">${AdminApi.escapeHtml(p.name)}</a></td>
+      <td>${p.languages.map(AdminApi.escapeHtml).join(', ')}</td>
       <td>${formatDate(p.createdAt)}</td>
       <td>${formatDate(p.lastPublishedAt)}</td>
-      <td>${p.liveUrl ? `<a href="${escapeHtml(p.liveUrl)}" target="_blank" rel="noopener">Voir le site</a>` : '—'}</td>
+      <td>${p.liveUrl ? `<a href="${AdminApi.escapeHtml(p.liveUrl)}" target="_blank" rel="noopener">Voir le site</a>` : '—'}</td>
       <td><a href="/admin/project.html?slug=${encodeURIComponent(p.slug)}">Gérer →</a></td>
     </tr>
   `
@@ -40,10 +34,17 @@ async function loadProjects() {
 }
 
 document.getElementById('logout-btn').addEventListener('click', async () => {
-  await AdminApi.logout();
-  window.location.href = '/admin/login.html';
+  try {
+    await AdminApi.logout();
+  } finally {
+    window.location.href = '/admin/login.html';
+  }
 });
 
 loadProjects().catch((err) => {
   console.error(err);
+  document.querySelector('main').insertAdjacentHTML(
+    'afterbegin',
+    `<p class="error">${AdminApi.escapeHtml(err.message)}</p>`
+  );
 });

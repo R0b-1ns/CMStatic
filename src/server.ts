@@ -15,6 +15,9 @@ const app = createApp({
   publicDir: path.join(process.cwd(), 'public'),
   // TODO: flip based on real HTTPS termination once Plan 5 (Docker/deployment) decides it
   secureCookies: false,
+  resendApiKey: env.resendApiKey,
+  resendFromEmail: env.resendFromEmail,
+  publicBaseUrl: env.publicBaseUrl,
 });
 
 app.listen(env.port, () => {

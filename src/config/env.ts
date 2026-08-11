@@ -4,6 +4,7 @@ export interface AppEnv {
   netlifyApiToken: string;
   resendApiKey: string;
   resendFromEmail: string;
+  publicBaseUrl: string;
   port: number;
 }
 
@@ -13,6 +14,7 @@ const REQUIRED_VARS = [
   'NETLIFY_API_TOKEN',
   'RESEND_API_KEY',
   'RESEND_FROM_EMAIL',
+  'PUBLIC_BASE_URL',
 ] as const;
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
@@ -32,6 +34,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     netlifyApiToken: source.NETLIFY_API_TOKEN!,
     resendApiKey: source.RESEND_API_KEY!,
     resendFromEmail: source.RESEND_FROM_EMAIL!,
+    publicBaseUrl: source.PUBLIC_BASE_URL!,
     port,
   };
 }

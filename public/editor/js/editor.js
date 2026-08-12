@@ -82,7 +82,16 @@
     try {
       const result = await EditorApi.publish(slug);
       publishStatus.className = 'publish-status publish-status--success';
-      publishStatus.textContent = result.url ? `Site à jour ✅ (${result.url})` : 'Site à jour ✅';
+      publishStatus.textContent = '';
+      publishStatus.append('Site à jour ✅');
+      if (result.url) {
+        const link = document.createElement('a');
+        link.href = result.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = ' — Voir le site';
+        publishStatus.append(link);
+      }
     } catch (err) {
       publishStatus.className = 'publish-status publish-status--error';
       publishStatus.textContent = 'La publication a échoué. Réessayez dans quelques instants.';

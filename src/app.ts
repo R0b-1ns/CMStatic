@@ -12,6 +12,7 @@ import { createEditorAuthRouter } from './routes/editor/auth.routes';
 import { createContentRouter } from './routes/editor/content.routes';
 import { createImagesRouter } from './routes/editor/images.routes';
 import { createPublishRouter } from './routes/editor/publish.routes';
+import { createPreviewRouter } from './routes/editor/preview.routes';
 import { createPagesRouter } from './routes/pages.routes';
 
 export interface AppConfig {
@@ -91,6 +92,7 @@ export function createApp(config: AppConfig): Express {
     '/api/edit',
     createPublishRouter({ projectsRoot: config.projectsRoot, netlifyApiToken: config.netlifyApiToken })
   );
+  app.use('/api/edit', createPreviewRouter({ projectsRoot: config.projectsRoot }));
 
   app.use('/api', (_req, _res, next) => {
     next(new HttpError(404, 'NOT_FOUND', 'Route introuvable'));

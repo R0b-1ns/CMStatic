@@ -231,5 +231,17 @@ describe('createApp', () => {
       expect(res.body.ok).toBe(true);
       expect(res.body.lastPublishedAt).not.toBeNull();
     });
+
+    it('allows a valid matching session to reach the preview route and renders substituted content', async () => {
+      await seedProject();
+
+      const res = await request(buildApp())
+        .get('/api/edit/le-basilic/preview/fr/index.html')
+        .set('Cookie', clientCookie());
+
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('Bienvenue');
+      expect(res.text).toContain('data-edit="hero.title"');
+    });
   });
 });

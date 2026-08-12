@@ -9,7 +9,7 @@ const app = createApp({
   sessionSecret: env.sessionSecret,
   adminPasswordHash: env.adminPasswordHash,
   projectsRoot: path.join(process.cwd(), 'projects'),
-  registryPath: path.join(process.cwd(), 'projects.json'),
+  registryPath: path.join(process.cwd(), 'projects', 'projects.json'),
   stagingRoot: path.join(process.cwd(), '.staging'),
   netlifyApiToken: env.netlifyApiToken,
   publicDir: path.join(process.cwd(), 'public'),

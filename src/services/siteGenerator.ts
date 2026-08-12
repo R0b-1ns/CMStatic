@@ -128,3 +128,91 @@ export async function generateSite(options: GenerateSiteOptions): Promise<void> 
     await fs.cp(assetsDir, path.join(outDir, 'assets'), { recursive: true });
   }
 }
+
+/**
+ * Rewrites a root-relative URL (leading "/", not "//") to be prefixed with
+ * the preview's own base path, so it resolves back through the preview
+ * route's static-serving branch instead of jumping to the CMStatic app's
+ * actual domain root. Relative URLs (no leading slash), protocol-relative
+ * ("//...") URLs, and absolute (http://...) URLs are left untouched.
+ */
+function prefixRootRelative(url: string, previewBasePath: string): string {
+  if (!url || !url.startsWith('/') || url.startsWith('//')) return url;
+  return `${previewBasePath}${url}`;
+}
+
+function rewriteRootRelativeReferences(
+  $: ReturnType<typeof cheerio.load>,
+  previewBasePath: string
+): void {
+  $('link[href]').each((_, el) => {
+    const value = $(el).attr('href');
+    if (value) $(el).attr('href', prefixRootRelative(value, previewBasePath));
+  });
+  $('script[src]').each((_, el) => {
+    const value = $(el).attr('src');
+    if (value) $(el).attr('src', prefixRootRelative(value, previewBasePath));
+  });
+  $('img[src]').each((_, el) => {
+    const value = $(el).attr('src');
+    if (value) $(el).attr('src', prefixRootRelative(value, previewBasePath));
+  });
+  $('a[href]').each((_, el) => {
+    const value = $(el).attr('href');
+    if (value) $(el).attr('href', prefixRootRelative(value, previewBasePath));
+  });
+  $('[style*="background-image"]').each((_, el) => {
+    const style = $(el).attr('style') ?? '';
+    const rewritten = style.replace(
+      /background-image:\s*url\((['"]?)([^)'"]*)\1\)/gi,
+      (_match, quote: string, url: string) =>
+        `background-image: url(${quote}${prefixRootRelative(url, previewBasePath)}${quote})`
+    );
+    $(el).attr('style', rewritten);
+  });
+}
+
+/**
+ * Renders one page for the live-editing preview iframe: same text/image
+ * substitution as `renderHtmlForLanguage`, but keeps the `data-edit`/
+ * `data-edit-img` attributes (the injected editor script needs them to find
+ * editable elements) and rewrites root-relative asset/link references to
+ * resolve back through the preview route's own base path, since the preview
+ * is served from a nested path rather than the site's real domain root.
+ */
+export function renderPreviewHtml(
+  html: string,
+  content: ContentMap,
+  lang: LangCode,
+  defaultLanguage: LangCode,
+  previewBasePath: string
+): string {
+  const $ = cheerio.load(html);
+
+  rewriteRootRelativeReferences($, previewBasePath);
+
+  $('[data-edit]').each((_, el) => {
+    const key = $(el).attr('data-edit');
+    if (!key || !(key in content)) return;
+    const entry = content[key];
+    const value = entry[lang] || entry[defaultLanguage] || '';
+    $(el).text(value);
+  });
+
+  $('[data-edit-img]').each((_, el) => {
+    const key = $(el).attr('data-edit-img');
+    if (!key || !(key in content)) return;
+    const entry = content[key];
+    const rawSrc = entry[lang] || entry[SHARED_IMAGE_KEY] || entry[defaultLanguage] || '';
+    const src = prefixRootRelative(rawSrc, previewBasePath);
+    if ($(el).is('img')) {
+      $(el).attr('src', src);
+    } else {
+      const existingStyle = $(el).attr('style') ?? '';
+      const withoutBg = existingStyle.replace(/background-image:\s*url\([^)]*\);?/gi, '').trim();
+      $(el).attr('style', `${withoutBg} background-image: url("${src}");`.trim());
+    }
+  });
+
+  return $.html();
+}

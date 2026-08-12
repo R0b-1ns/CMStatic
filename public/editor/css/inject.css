@@ -1,0 +1,62 @@
+/* public/editor/css/inject.css — injected into the preview iframe only */
+.cmstatic-editable {
+  outline: 2px dashed transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s ease;
+  cursor: text;
+}
+.cmstatic-editable:hover,
+.cmstatic-editable:focus {
+  outline-color: #2d5bff;
+}
+.cmstatic-editable.cmstatic-save-error {
+  outline-color: #d92d20;
+}
+
+.cmstatic-image-wrapper {
+  position: relative;
+  display: inline-block;
+}
+
+.cmstatic-editable-image {
+  cursor: pointer;
+}
+
+.cmstatic-image-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.cmstatic-image-wrapper:hover .cmstatic-image-overlay,
+.cmstatic-editable-image:hover > .cmstatic-image-overlay {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cmstatic-image-btn {
+  font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1c1c1f;
+  cursor: pointer;
+}
+.cmstatic-image-btn--secondary {
+  background: rgba(255, 255, 255, 0.85);
+}
+.cmstatic-image-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cmstatic-image-overlay.cmstatic-save-error {
+  background: rgba(217, 45, 32, 0.6);
+}

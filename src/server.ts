@@ -13,8 +13,7 @@ const app = createApp({
   stagingRoot: path.join(process.cwd(), '.staging'),
   netlifyApiToken: env.netlifyApiToken,
   publicDir: path.join(process.cwd(), 'public'),
-  // TODO: flip based on real HTTPS termination once Plan 5 (Docker/deployment) decides it
-  secureCookies: false,
+  secureCookies: env.secureCookies,
   resendApiKey: env.resendApiKey,
   resendFromEmail: env.resendFromEmail,
   publicBaseUrl: env.publicBaseUrl,

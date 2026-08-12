@@ -5,6 +5,7 @@ export interface AppEnv {
   resendApiKey: string;
   resendFromEmail: string;
   publicBaseUrl: string;
+  secureCookies: boolean;
   port: number;
 }
 
@@ -37,6 +38,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     // Trailing slash stripped so magic-link URLs built as `${publicBaseUrl}/edit/...`
     // never come out with a double slash.
     publicBaseUrl: source.PUBLIC_BASE_URL!.replace(/\/$/, ''),
+    // Not in REQUIRED_VARS: optional, defaults to false for local/dev convenience
+    // (npm run dev over plain http://localhost). The Docker Compose stack's own
+    // .env sets this to 'true' explicitly, since that's the only context where a
+    // reverse proxy is guaranteed to be terminating real HTTPS in front of the app.
+    secureCookies: source.SECURE_COOKIES === 'true',
     port,
   };
 }

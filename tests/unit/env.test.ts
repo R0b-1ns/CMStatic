@@ -20,6 +20,7 @@ describe('loadEnv', () => {
       resendApiKey: 'rs-key',
       resendFromEmail: 'no-reply@example.com',
       publicBaseUrl: 'http://localhost:3000',
+      secureCookies: false,
       port: 4000,
     });
   });
@@ -42,6 +43,21 @@ describe('loadEnv', () => {
     expect(loadEnv({ ...validEnv, PUBLIC_BASE_URL: 'http://localhost:3000/' }).publicBaseUrl).toBe(
       'http://localhost:3000'
     );
+  });
+
+  it('defaults secureCookies to false when SECURE_COOKIES is not set', () => {
+    expect(loadEnv(validEnv).secureCookies).toBe(false);
+  });
+
+  it('sets secureCookies to true only for the exact string "true"', () => {
+    expect(loadEnv({ ...validEnv, SECURE_COOKIES: 'true' }).secureCookies).toBe(true);
+    expect(loadEnv({ ...validEnv, SECURE_COOKIES: 'TRUE' }).secureCookies).toBe(false);
+    expect(loadEnv({ ...validEnv, SECURE_COOKIES: '1' }).secureCookies).toBe(false);
+    expect(loadEnv({ ...validEnv, SECURE_COOKIES: 'yes' }).secureCookies).toBe(false);
+  });
+
+  it('does not require SECURE_COOKIES to be present at all', () => {
+    expect(() => loadEnv(validEnv)).not.toThrow();
   });
 
   it('throws when PORT is not a valid number', () => {

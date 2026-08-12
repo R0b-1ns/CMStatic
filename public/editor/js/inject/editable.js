@@ -23,7 +23,7 @@
     el.addEventListener('blur', () => saveTextNow(el, key));
   }
 
-  function buildImageOverlay(el, key) {
+  function buildImageOverlay(el, key, alreadyDetached) {
     const overlay = document.createElement('div');
     overlay.className = 'cmstatic-image-overlay';
 
@@ -35,7 +35,9 @@
     const detachBtn = document.createElement('button');
     detachBtn.type = 'button';
     detachBtn.className = 'cmstatic-image-btn cmstatic-image-btn--secondary';
-    detachBtn.textContent = 'Image différente par langue';
+    // Reflects the state seeded by init() from the real content on load,
+    // not just state set by a click during this page session.
+    detachBtn.textContent = alreadyDetached ? 'Image détachée ✓' : 'Image différente par langue';
 
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
@@ -96,15 +98,24 @@
     return overlay;
   }
 
-  function setupImageField(el) {
+  function setupImageField(el, alreadyDetached) {
     const key = el.getAttribute('data-edit-img');
     el.classList.add('cmstatic-editable-image');
+    // Seed the detached flag from real content (set by init(), below)
+    // *before* wiring up listeners, so a page reload after a previous
+    // detach doesn't forget it: the upload handler reads this flag to
+    // decide whether to scope the FormData to the active language, and
+    // the detach handler reads it to avoid re-running (and overwriting
+    // per-language values) on a key that's already detached.
+    if (alreadyDetached) {
+      el.dataset.cmstaticDetached = 'true';
+    }
     if (el.tagName === 'IMG') {
       const wrapper = document.createElement('div');
       wrapper.className = 'cmstatic-image-wrapper';
       el.parentNode.insertBefore(wrapper, el);
       wrapper.appendChild(el);
-      wrapper.appendChild(buildImageOverlay(el, key));
+      wrapper.appendChild(buildImageOverlay(el, key, alreadyDetached));
     } else {
       // Non-img elements (background-image via inline style) get the overlay
       // appended as their own child instead of being wrapped, so an existing
@@ -112,10 +123,37 @@
       if (window.getComputedStyle(el).position === 'static') {
         el.style.position = 'relative';
       }
-      el.appendChild(buildImageOverlay(el, key));
+      el.appendChild(buildImageOverlay(el, key, alreadyDetached));
     }
   }
 
-  document.querySelectorAll('[data-edit]').forEach(setupTextField);
-  document.querySelectorAll('[data-edit-img]').forEach(setupImageField);
+  async function init() {
+    document.querySelectorAll('[data-edit]').forEach(setupTextField);
+
+    const imageEls = document.querySelectorAll('[data-edit-img]');
+    if (imageEls.length === 0) return;
+
+    // One content fetch for the whole page (not per-element) so every
+    // [data-edit-img] can be seeded with its real detached/not-detached
+    // state before any click/change listener is wired up. Without this,
+    // a fresh preview document (every language-tab switch or reload
+    // creates one — see preview.routes.ts) would forget that a key was
+    // already detached in a previous session.
+    let data = null;
+    try {
+      data = await EditorApi.getContent(slug);
+    } catch (err) {
+      // Fall back to treating every image as not-yet-detached; detach and
+      // upload still work correctly for a first-time detach in this case.
+    }
+
+    imageEls.forEach((el) => {
+      const key = el.getAttribute('data-edit-img');
+      const entry = (data && data.content && data.content[key]) || {};
+      const alreadyDetached = Object.prototype.hasOwnProperty.call(entry, lang);
+      setupImageField(el, alreadyDetached);
+    });
+  }
+
+  init();
 })();

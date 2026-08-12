@@ -53,7 +53,11 @@ export function createPreviewRouter(deps: PreviewRouterDeps): Router {
     const injected = rendered.replace(
       '</body>',
       `<link rel="stylesheet" href="/editor/css/inject.css">` +
-        `<script>window.__CMSTATIC_SLUG__=${JSON.stringify(slug)};window.__CMSTATIC_LANG__=${JSON.stringify(activeLang)};</script>` +
+        `<script>window.__CMSTATIC_SLUG__=${JSON.stringify(slug)};window.__CMSTATIC_LANG__=${JSON.stringify(activeLang)};` +
+        // Same base path renderPreviewHtml() uses to rewrite root-relative URLs in the
+        // initial render, exposed so the injected script can apply the same rewrite to
+        // root-relative paths it receives at runtime (e.g. an upload response's path).
+        `window.__CMSTATIC_PREVIEW_BASE__=${JSON.stringify(previewBasePath)};</script>` +
         `<script src="/editor/js/editor-api.js"></script>` +
         `<script src="/editor/js/inject/editable.js"></script></body>`
     );

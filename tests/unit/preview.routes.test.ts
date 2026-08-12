@@ -72,6 +72,20 @@ describe('GET /api/edit/:slug/preview/:lang', () => {
     expect(res.text).toContain('__CMSTATIC_SLUG__');
   });
 
+  it('injects the preview base path global so the injected script can rewrite root-relative runtime paths', async () => {
+    await seedProject();
+    const res = await request(buildApp()).get('/api/edit/le-basilic/preview/fr/index.html');
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('window.__CMSTATIC_PREVIEW_BASE__="/api/edit/le-basilic/preview/fr"');
+  });
+
+  it('sets the injected preview base path to the resolved language when the requested one is unconfigured', async () => {
+    await seedProject();
+    const res = await request(buildApp()).get('/api/edit/le-basilic/preview/km/index.html');
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('window.__CMSTATIC_PREVIEW_BASE__="/api/edit/le-basilic/preview/fr"');
+  });
+
   it('serves the same index page when no explicit filename is given', async () => {
     await seedProject();
     const res = await request(buildApp()).get('/api/edit/le-basilic/preview/fr');

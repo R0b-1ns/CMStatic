@@ -5,6 +5,16 @@
   const SAVE_DEBOUNCE_MS = 800;
   let saveTimer = null;
 
+  // The preview is served from a nested path (/api/edit/<slug>/preview/<lang>), not the
+  // published site's domain root, so a root-relative URL the server hands us at runtime
+  // (e.g. an upload response's /assets/... path) would 404 if used verbatim. Mirrors the
+  // rewrite renderPreviewHtml() already applies server-side for the initial render.
+  function prefixRootRelative(url) {
+    const base = window.__CMSTATIC_PREVIEW_BASE__;
+    if (!base || !url || !url.startsWith('/') || url.startsWith('//')) return url;
+    return base + url;
+  }
+
   function saveTextNow(el, key) {
     clearTimeout(saveTimer);
     EditorApi.saveField(slug, key, lang, el.textContent.trim())
@@ -59,10 +69,11 @@
       try {
         const result = await EditorApi.uploadImage(slug, formData);
         overlay.classList.remove('cmstatic-save-error');
+        const previewSrc = prefixRootRelative(result.path);
         if (el.tagName === 'IMG') {
-          el.src = result.path;
+          el.src = previewSrc;
         } else {
-          el.style.backgroundImage = `url("${result.path}")`;
+          el.style.backgroundImage = `url("${previewSrc}")`;
         }
       } catch (err) {
         overlay.classList.add('cmstatic-save-error');

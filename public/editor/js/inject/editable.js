@@ -88,10 +88,19 @@
       detachBtn.disabled = true;
       try {
         const data = await EditorApi.getContent(slug);
-        const entry = data.content[key] || {};
+        const entry = (data.content && data.content[key]) || {};
         const sharedSrc = entry.shared;
-        if (sharedSrc) {
-          await Promise.all(data.languages.map((l) => EditorApi.saveField(slug, key, l, sharedSrc)));
+        // Only seed languages that don't already carry their own value for this key:
+        // a language customized by an earlier detach-then-upload must not be clobbered
+        // back to the shared image.
+        const languagesToSeed = sharedSrc
+          ? data.languages.filter((l) => !Object.prototype.hasOwnProperty.call(entry, l))
+          : [];
+        // Sequential, not Promise.all: PATCH /content does an unsynchronized
+        // read-modify-write of content.json, so parallel calls can interleave and
+        // silently drop writes (lost update).
+        for (const l of languagesToSeed) {
+          await EditorApi.saveField(slug, key, l, sharedSrc);
         }
         el.dataset.cmstaticDetached = 'true';
         detachBtn.textContent = 'Image détachée ✓';

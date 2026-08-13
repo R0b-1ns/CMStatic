@@ -2,8 +2,12 @@ services:
   app:
     build: .
     restart: always
+    # format: raw disables Compose's ${VAR} interpolation of the file's
+    # contents, so secrets containing literal $ (bcrypt hashes, API tokens)
+    # are passed through verbatim and need no $$-escaping.
     env_file:
-      - .env
+      - path: .env
+        format: raw
     volumes:
       - ./projects:/app/projects
     expose:
@@ -16,7 +20,8 @@ services:
       - "80:80"
       - "443:443"
     env_file:
-      - .env
+      - path: .env
+        format: raw
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

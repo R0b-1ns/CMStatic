@@ -1,6 +1,10 @@
 node_modules/
 projects/*
 !projects/.gitkeep
+# Safety net: the registry now lives at projects/projects.json (covered above),
+# but keep this so a stale/legacy root-level projects.json is never committed.
+/projects.json
 /.staging/
+/backups/
 .env
 *.log

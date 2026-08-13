@@ -216,6 +216,50 @@ Drop `BACKUP_REMOTE` to keep backups local only. The script prunes nothing —
 add your own retention policy (e.g. a `find -mtime +30 -delete`) if the backup
 volume matters.
 
+### 6. Set up automatic deploys (CI/CD)
+
+`.github/workflows/deploy.yml` redeploys the stack automatically on every
+push to `main`, via a self-hosted GitHub Actions runner installed on the
+server itself — no inbound port needs to be open, since the runner polls
+GitHub over an outbound connection only.
+
+1. Go to the repo's **Settings → Actions → Runners → New self-hosted
+   runner**, pick the OS/architecture matching your server (e.g. Linux ARM64
+   for a Raspberry Pi), and follow the commands generated there — they
+   include a short-lived registration token, so copy them fresh each time
+   rather than reusing an old one.
+2. Install it as a persistent service so it survives reboots. The default
+   quick-start only shows the foreground `./run.sh`, which dies when the
+   terminal closes — this step is easy to miss:
+   ```bash
+   sudo ./svc.sh install
+   sudo ./svc.sh start
+   ```
+3. Confirm the runner shows as **Idle** on the repo's Runners page.
+
+The workflow assumes the repo is deployed at `/opt/cmstatic` — update the
+`cd` path in `deploy.yml` if yours differs. On every push to `main` it runs:
+```bash
+git fetch origin main
+git reset --hard origin/main
+docker compose up -d --build
+docker image prune -f
+```
+
+`git reset --hard` (not `git pull`) avoids merge conflicts with any local
+changes made directly on the server; `docker image prune -f` clears old
+image layers after each rebuild so storage (e.g. an SD card) doesn't fill up
+over time.
+
+You can also trigger a deploy manually without pushing, from the repo's
+**Actions** tab → **Deploy to Raspberry Pi** → **Run workflow** (the
+`workflow_dispatch` trigger in the workflow file enables this).
+
+**Security note:** a self-hosted runner executes whatever a workflow file in
+the repo tells it to. Fine for a solo/private repo — avoid merging pull
+requests from anyone you don't trust without reviewing them first, since a
+malicious workflow change could run arbitrary code on the server.
+
 ## Local development
 
 ```bash

@@ -4,8 +4,116 @@ Backend + admin/editor UI for managing static client sites: an admin uploads a
 site zip, CMStatic scans it for editable regions, and clients edit their own
 content through a magic-link editor. Sites are published to Netlify.
 
-This README is a deployment runbook. Design and implementation plans live in
-`docs/superpowers/`.
+This README is a deployment runbook and covers how to prepare a site for
+CMStatic. Design and implementation plans live in `docs/superpowers/`.
+
+## Making a site editable (`data-edit` markup)
+
+Before uploading a site's zip through the admin dashboard, its HTML needs two
+attributes added — once, by hand or with an AI's help (prompt below). This
+markup is what the scanner reads to build the initial `content.json`, and
+what the client editor uses to find editable regions. It stays identical no
+matter how many languages the project ends up supporting.
+
+- **`data-edit="key"`** — on any element whose visible text a client should
+  be able to edit directly (a heading, a paragraph, a button label, a short
+  blurb). The client editor makes the element `contenteditable` and saves its
+  `textContent` — so mark only elements that hold plain text, not elements
+  that also contain other tagged elements or interactive children (buttons,
+  nested links). Marking a container like that flattens everything inside it
+  to plain text on save, destroying whatever nested structure was there.
+- **`data-edit-img="key"`** — on an `<img>` tag (its `src` becomes editable),
+  or on an element with an **inline** `style="background-image: url(...)"`.
+  A background image set from an external stylesheet can't be made editable
+  this way — only inline styles are read.
+
+```html
+<!-- before -->
+<h1>Bienvenue chez Le Basilic</h1>
+<img src="hero.jpg" alt="Terrasse du restaurant">
+
+<!-- after -->
+<h1 data-edit="hero.title">Bienvenue chez Le Basilic</h1>
+<img data-edit-img="hero.image" src="hero.jpg" alt="Terrasse du restaurant">
+```
+
+**Keys** are short, dot-separated, lowercase strings describing the element's
+role and location (`hero.title`, `hero.subtitle`, `hero.image`, `about.text`,
+`footer.copyright`). They must be **unique across the whole site**. If the
+same element (a shared header or footer) repeats on multiple pages, reuse the
+same key on every page so edits stay in sync everywhere it appears.
+
+Don't mark `<script>`/`<style>`/`<meta>`/`<title>`, pure layout wrappers with
+no text of their own, or purely decorative images. For a `<nav>` with several
+links, mark each link's own text individually with a distinct key rather than
+tagging the whole nav block as one editable blob.
+
+### Automating it with an AI
+
+The tagging is mechanical enough to hand to an AI. Paste the prompt below
+into Claude/ChatGPT/Cursor/etc. along with the HTML file(s):
+
+```text
+You are preparing a static HTML website to be editable through CMStatic, a
+CMS that lets non-technical clients edit their own site's text and images.
+
+Your task: add `data-edit` and `data-edit-img` attributes to the HTML I
+provide, following these exact rules. Do not change anything else — no
+restructuring, no rewriting of text, no touching CSS/JS files, no
+reformatting of unrelated markup.
+
+RULES:
+
+1. Text elements: add `data-edit="<key>"` to any element whose visible text
+   a non-technical client should be able to edit directly (headings,
+   paragraphs, button labels, link text, short blurbs). Use the element's
+   own existing text — do not translate or rewrite it.
+
+2. Image elements: add `data-edit-img="<key>"` to:
+   - any `<img>` tag whose image a client should be able to replace, OR
+   - any element with an INLINE `style="background-image: url(...)"` (not a
+     class-based background from an external stylesheet — if the image comes
+     from an external CSS file, leave it alone, it cannot be made editable
+     this way).
+
+3. Key naming: short, dot-separated, lowercase keys describing the element's
+   role and location on the page, e.g. `hero.title`, `hero.subtitle`,
+   `hero.image`, `about.text`, `contact.email`, `footer.copyright`. Every key
+   must be UNIQUE across the entire site (all pages combined) — if the same
+   element (e.g. a shared header or footer) appears on multiple pages, reuse
+   the SAME key on every page so it stays in sync everywhere it appears.
+
+4. What NOT to mark:
+   - Do not add `data-edit` to an element that contains OTHER tagged
+     elements or interactive children (buttons, forms, nested links) —
+     mark the innermost text-only element instead. Marking a container that
+     mixes plain text with child elements flattens everything to plain text
+     when a client edits it, destroying the nested structure.
+   - Do not mark `<script>`, `<style>`, `<meta>`, `<title>`, or purely
+     structural/layout wrapper elements with no direct text of their own.
+   - Do not mark purely decorative images (icons, dividers) unless they are
+     genuinely content a client would want to swap (a logo, a hero photo, a
+     team photo) — use judgment.
+   - For a `<nav>`, don't tag the whole block as one — if each link's label
+     should be independently editable, mark each link's text individually
+     with its own distinct key.
+
+5. Do not change any attribute other than adding `data-edit`/`data-edit-img`.
+   Do not change tag structure, class names, ids, or any existing attribute.
+
+OUTPUT: return the complete modified HTML file(s), unchanged except for the
+added attributes. If multiple files are provided, process each one and label
+which output belongs to which file. At the end, list every key you
+introduced with a one-line description of what it controls, so I can check
+for accidental duplicates.
+
+Here is the HTML to process:
+[paste your HTML here]
+```
+
+Always skim the AI's key list afterward for accidental duplicates or an
+over-eager tag placed on a container it shouldn't have touched — the rules
+above cover the common mistakes, but the AI can still misjudge an edge case.
 
 ## Deployment (VPS, Docker Compose)
 

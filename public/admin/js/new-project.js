@@ -14,7 +14,7 @@ document.getElementById('upload-form').addEventListener('submit', async (event) 
   const file = fileInput.files[0];
 
   if (!file) {
-    errorEl.textContent = 'Veuillez sélectionner un fichier zip';
+    errorEl.textContent = 'Please select a zip file';
     errorEl.hidden = false;
     return;
   }
@@ -25,7 +25,7 @@ document.getElementById('upload-form').addEventListener('submit', async (event) 
 
   submitBtn.disabled = true;
   const originalText = submitBtn.textContent;
-  submitBtn.textContent = 'Analyse en cours…';
+  submitBtn.textContent = 'Scanning…';
 
   try {
     scanResult = await AdminApi.scanUpload(formData);
@@ -45,14 +45,14 @@ function renderDetected() {
   const list = document.getElementById('detected-list');
   const keys = [...scanResult.textKeys, ...scanResult.imageKeys];
   if (keys.length === 0) {
-    list.innerHTML = '<li class="muted">Aucun élément éditable détecté (vérifiez le marquage data-edit du site).</li>';
+    list.innerHTML = '<li class="muted">No editable elements detected (check the site\'s data-edit markup).</li>';
     return;
   }
   list.innerHTML = keys
     .map((key) => {
       const isImage = scanResult.imageKeys.includes(key);
       const entry = scanResult.content[key] || {};
-      const value = isImage ? entry.shared || '(vide)' : entry[defaultLanguage] || '(vide)';
+      const value = isImage ? entry.shared || '(empty)' : entry[defaultLanguage] || '(empty)';
       return `<li><strong>${AdminApi.escapeHtml(key)}</strong> ${isImage ? '(image)' : ''} — ${AdminApi.escapeHtml(value)}</li>`;
     })
     .join('');
@@ -79,7 +79,7 @@ document.getElementById('config-form').addEventListener('submit', async (event) 
 
   submitBtn.disabled = true;
   const originalText = submitBtn.textContent;
-  submitBtn.textContent = 'Création en cours…';
+  submitBtn.textContent = 'Creating…';
 
   try {
     const project = await AdminApi.createProject({

@@ -4,7 +4,7 @@ const params = new URLSearchParams(window.location.search);
 const slug = params.get('slug');
 
 if (!slug) {
-  document.body.innerHTML = '<p class="error">Projet non spécifié.</p>';
+  document.body.innerHTML = '<p class="error">Project not specified.</p>';
   throw new Error('Missing slug');
 }
 
@@ -29,12 +29,12 @@ async function loadProject() {
   const keys = Object.keys(content);
   contentList.innerHTML =
     keys.length === 0
-      ? '<li class="muted">Aucun contenu.</li>'
+      ? '<li class="muted">No content.</li>'
       : keys
           .map((key) => {
             const values = content[key];
             const summary = Object.entries(values)
-              .map(([lang, value]) => `${AdminApi.escapeHtml(lang)}: ${AdminApi.escapeHtml(value || '(vide)')}`)
+              .map(([lang, value]) => `${AdminApi.escapeHtml(lang)}: ${AdminApi.escapeHtml(value || '(empty)')}`)
               .join(' · ');
             return `<li><strong>${AdminApi.escapeHtml(key)}</strong> — ${summary}</li>`;
           })
@@ -61,7 +61,7 @@ async function loadHistory() {
       (filename) => `
     <li>
       ${AdminApi.escapeHtml(filename)}
-      <button type="button" class="rollback-btn secondary" data-filename="${AdminApi.escapeHtml(filename)}">Restaurer cette version</button>
+      <button type="button" class="rollback-btn secondary" data-filename="${AdminApi.escapeHtml(filename)}">Restore this version</button>
     </li>
   `
     )
@@ -70,7 +70,7 @@ async function loadHistory() {
   list.querySelectorAll('.rollback-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (
-        !window.confirm(`Restaurer la version du ${btn.dataset.filename} ? La version actuelle sera sauvegardée avant.`)
+        !window.confirm(`Restore the version from ${btn.dataset.filename}? The current version will be saved first.`)
       ) {
         return;
       }
@@ -78,7 +78,7 @@ async function loadHistory() {
       try {
         await AdminApi.rollback(slug, btn.dataset.filename);
       } catch (err) {
-        window.alert(`Échec de la restauration : ${err.message}`);
+        window.alert(`Restore failed: ${err.message}`);
         btn.disabled = false;
         return;
       }
@@ -101,7 +101,7 @@ document.getElementById('config-form').addEventListener('submit', async (event) 
     .filter(Boolean);
 
   if (languages.length === 0) {
-    errorEl.textContent = 'Au moins une langue est requise';
+    errorEl.textContent = 'At least one language is required';
     errorEl.hidden = false;
     return;
   }
@@ -129,7 +129,7 @@ document.getElementById('config-form').addEventListener('submit', async (event) 
 document.getElementById('delete-btn').addEventListener('click', async () => {
   if (
     !window.confirm(
-      'Supprimer définitivement ce projet ? Cette action est irréversible. Le site Netlify ne sera pas supprimé automatiquement.'
+      'Permanently delete this project? This action is irreversible. The Netlify site will not be deleted automatically.'
     )
   ) {
     return;
@@ -138,7 +138,7 @@ document.getElementById('delete-btn').addEventListener('click', async () => {
     await AdminApi.deleteProject(slug);
     window.location.href = '/admin/index.html';
   } catch (err) {
-    window.alert(`Échec de la suppression : ${err.message}`);
+    window.alert(`Delete failed: ${err.message}`);
   }
 });
 

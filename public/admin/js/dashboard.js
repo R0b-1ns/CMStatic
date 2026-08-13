@@ -1,6 +1,6 @@
 function formatDate(iso) {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('fr-FR', { year: 'numeric', month: 'short', day: 'numeric' });
+  return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 async function loadProjects() {
@@ -25,8 +25,8 @@ async function loadProjects() {
       <td>${p.languages.map(AdminApi.escapeHtml).join(', ')}</td>
       <td>${formatDate(p.createdAt)}</td>
       <td>${formatDate(p.lastPublishedAt)}</td>
-      <td>${p.liveUrl ? `<a href="${AdminApi.escapeHtml(p.liveUrl)}" target="_blank" rel="noopener">Voir le site</a>` : '—'}</td>
-      <td><a href="/admin/project.html?slug=${encodeURIComponent(p.slug)}">Gérer →</a></td>
+      <td>${p.liveUrl ? `<a href="${AdminApi.escapeHtml(p.liveUrl)}" target="_blank" rel="noopener">View site</a>` : '—'}</td>
+      <td><a href="/admin/project.html?slug=${encodeURIComponent(p.slug)}">Manage →</a></td>
     </tr>
   `
     )

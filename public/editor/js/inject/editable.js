@@ -40,14 +40,14 @@
     const uploadBtn = document.createElement('button');
     uploadBtn.type = 'button';
     uploadBtn.className = 'cmstatic-image-btn';
-    uploadBtn.textContent = "Changer l'image";
+    uploadBtn.textContent = 'Change image';
 
     const detachBtn = document.createElement('button');
     detachBtn.type = 'button';
     detachBtn.className = 'cmstatic-image-btn cmstatic-image-btn--secondary';
     // Reflects the state seeded by init() from the real content on load,
     // not just state set by a click during this page session.
-    detachBtn.textContent = alreadyDetached ? 'Image détachée ✓' : 'Image différente par langue';
+    detachBtn.textContent = alreadyDetached ? 'Image detached ✓' : 'Different image per language';
 
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
@@ -103,7 +103,7 @@
           await EditorApi.saveField(slug, key, l, sharedSrc);
         }
         el.dataset.cmstaticDetached = 'true';
-        detachBtn.textContent = 'Image détachée ✓';
+        detachBtn.textContent = 'Image detached ✓';
         overlay.classList.remove('cmstatic-save-error');
       } catch (err) {
         overlay.classList.add('cmstatic-save-error');

@@ -31,7 +31,7 @@ const EditorApi = (() => {
     const contentType = res.headers.get('content-type') || '';
 
     if (!res.ok) {
-      let message = `Erreur ${res.status}`;
+      let message = `Error ${res.status}`;
       if (contentType.includes('application/json')) {
         const data = await res.json();
         message = (data.error && data.error.message) || message;

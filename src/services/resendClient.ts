@@ -32,8 +32,8 @@ export async function sendMagicLinkEmail(params: SendMagicLinkParams): Promise<v
   const result = await resend.emails.send({
     from: params.from,
     to: params.to,
-    subject: 'Votre lien de connexion',
-    html: `<p>Cliquez sur ce lien pour vous connecter : <a href="${safeLink}">${safeLink}</a></p><p>Ce lien expire dans 15 minutes.</p>`,
+    subject: 'Your login link',
+    html: `<p>Click this link to log in: <a href="${safeLink}">${safeLink}</a></p><p>This link expires in 15 minutes.</p>`,
   });
 
   if (result.error) {

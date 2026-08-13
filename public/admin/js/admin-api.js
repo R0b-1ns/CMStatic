@@ -20,7 +20,7 @@ const AdminApi = (() => {
 
     if (res.status === 401 && redirectOn401) {
       window.location.href = '/admin/login.html';
-      throw new Error('Non authentifié');
+      throw new Error('Not authenticated');
     }
 
     const contentType = res.headers.get('content-type') || '';
@@ -28,9 +28,9 @@ const AdminApi = (() => {
     if (!res.ok) {
       if (contentType.includes('application/json')) {
         const data = await res.json();
-        throw new Error((data.error && data.error.message) || `Erreur ${res.status}`);
+        throw new Error((data.error && data.error.message) || `Error ${res.status}`);
       }
-      throw new Error(`Erreur ${res.status}`);
+      throw new Error(`Error ${res.status}`);
     }
 
     if (contentType.includes('application/json')) {

@@ -1,50 +1,50 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>CMStatic — Nouveau projet</title>
+  <title>CMStatic — New Project</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="stylesheet" href="/admin/css/admin.css" />
 </head>
 <body>
   <header class="topbar">
     <h1>CMStatic</h1>
-    <a href="/admin/index.html" class="secondary button">← Retour</a>
+    <a href="/admin/index.html" class="secondary button">← Back</a>
   </header>
   <main>
-    <h2>Nouveau projet</h2>
+    <h2>New project</h2>
 
     <section id="step-upload" class="card">
-      <h3>1. Importer le site</h3>
+      <h3>1. Upload the site</h3>
       <form id="upload-form">
-        <label for="name">Nom du client / projet</label>
+        <label for="name">Client / project name</label>
         <input type="text" id="name" name="name" required placeholder="Restaurant Le Basilic" />
 
-        <label for="defaultLanguage">Langue par défaut (code, ex. fr)</label>
+        <label for="defaultLanguage">Default language (code, e.g. fr)</label>
         <input type="text" id="defaultLanguage" name="defaultLanguage" required value="fr" maxlength="5" />
 
-        <label for="site">Fichier zip du site</label>
+        <label for="site">Site zip file</label>
         <input type="file" id="site" name="site" accept=".zip" required />
 
         <p id="upload-error" class="error" hidden></p>
-        <button type="submit">Analyser le site</button>
+        <button type="submit">Scan the site</button>
       </form>
     </section>
 
     <section id="step-review" class="card" hidden>
-      <h3>2. Vérifier et configurer</h3>
-      <p class="muted">Éléments détectés dans le site :</p>
+      <h3>2. Review and configure</h3>
+      <p class="muted">Elements detected in the site:</p>
       <ul id="detected-list" class="detected-list"></ul>
 
       <form id="config-form">
-        <label for="languages">Langues supplémentaires (codes séparés par des virgules, ex. en, km)</label>
+        <label for="languages">Additional languages (comma-separated codes, e.g. en, km)</label>
         <input type="text" id="languages" name="languages" placeholder="en, km" />
 
-        <label for="authorizedEmails">Emails autorisés pour le client (séparés par des virgules)</label>
+        <label for="authorizedEmails">Authorized emails for the client (comma-separated)</label>
         <input type="text" id="authorizedEmails" name="authorizedEmails" placeholder="client@example.com" />
 
         <p id="create-error" class="error" hidden></p>
-        <button type="submit">Créer le projet</button>
+        <button type="submit">Create project</button>
       </form>
     </section>
   </main>

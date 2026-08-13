@@ -1,27 +1,27 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Éditeur de site</title>
+  <title>Site Editor</title>
   <link rel="stylesheet" href="/editor/css/editor.css" />
 </head>
 <body>
   <header class="topbar">
-    <span class="brand">Éditeur de site</span>
+    <span class="brand">Site Editor</span>
     <div class="topbar-actions">
       <span id="publish-status" class="publish-status" hidden></span>
-      <button id="publish-btn" class="btn btn-primary" hidden>Publier</button>
+      <button id="publish-btn" class="btn btn-primary" hidden>Publish</button>
     </div>
   </header>
 
   <main id="login-view" class="login-view">
     <form id="login-form" class="login-form">
-      <h1>Connexion</h1>
-      <p>Entrez votre email pour recevoir un lien de connexion.</p>
+      <h1>Log in</h1>
+      <p>Enter your email to receive a login link.</p>
       <label for="email">Email</label>
       <input id="email" name="email" type="email" required autocomplete="email" />
-      <button type="submit" class="btn btn-primary">Envoyer le lien</button>
+      <button type="submit" class="btn btn-primary">Send link</button>
       <p id="login-message" class="login-message" hidden></p>
     </form>
   </main>
@@ -29,7 +29,7 @@
   <main id="editor-view" class="editor-view" hidden>
     <nav id="lang-tabs" class="lang-tabs" hidden></nav>
     <div class="preview-wrapper">
-      <iframe id="preview-frame" class="preview-frame" title="Aperçu du site"></iframe>
+      <iframe id="preview-frame" class="preview-frame" title="Site preview"></iframe>
     </div>
   </main>
 

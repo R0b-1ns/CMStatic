@@ -18,7 +18,7 @@
   }
 
   if (new URLSearchParams(window.location.search).get('linkError')) {
-    showLoginMessage("Ce lien n'est plus valide ou a expiré. Demandez-en un nouveau ci-dessous.");
+    showLoginMessage('This link is no longer valid or has expired. Request a new one below.');
   }
 
   loginForm.addEventListener('submit', async (event) => {
@@ -28,10 +28,10 @@
     submitBtn.disabled = true;
     try {
       await EditorApi.requestLink(slug, email);
-      showLoginMessage('Vérifiez votre boîte mail : un lien de connexion vient de vous être envoyé.');
+      showLoginMessage('Check your inbox: a login link was just sent to you.');
       loginForm.reset();
     } catch (err) {
-      showLoginMessage('Une erreur est survenue. Réessayez dans quelques instants.');
+      showLoginMessage('Something went wrong. Please try again in a moment.');
     } finally {
       submitBtn.disabled = false;
     }
@@ -78,23 +78,23 @@
     publishBtn.disabled = true;
     publishStatus.hidden = false;
     publishStatus.className = 'publish-status publish-status--pending';
-    publishStatus.textContent = 'Publication en cours...';
+    publishStatus.textContent = 'Publishing…';
     try {
       const result = await EditorApi.publish(slug);
       publishStatus.className = 'publish-status publish-status--success';
       publishStatus.textContent = '';
-      publishStatus.append('Site à jour ✅');
+      publishStatus.append('Site is up to date ✅');
       if (result.url) {
         const link = document.createElement('a');
         link.href = result.url;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = ' — Voir le site';
+        link.textContent = ' — View site';
         publishStatus.append(link);
       }
     } catch (err) {
       publishStatus.className = 'publish-status publish-status--error';
-      publishStatus.textContent = 'La publication a échoué. Réessayez dans quelques instants.';
+      publishStatus.textContent = 'Publishing failed. Please try again in a moment.';
     } finally {
       publishBtn.disabled = false;
     }

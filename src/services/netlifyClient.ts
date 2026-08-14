@@ -1,4 +1,7 @@
+import { randomBytes } from 'node:crypto';
+
 const NETLIFY_API_BASE = 'https://api.netlify.com/api/v1';
+const MAX_CREATE_SITE_ATTEMPTS = 5;
 
 export class NetlifyApiError extends Error {
   status?: number;
@@ -45,7 +48,11 @@ async function parseJson(res: Response, opName: string): Promise<unknown> {
   }
 }
 
-export async function createSite(name: string, apiToken: string): Promise<NetlifySiteInfo> {
+function isSubdomainTakenError(err: unknown): boolean {
+  return err instanceof NetlifyApiError && err.status === 422 && /subdomain/i.test(err.message) && /unique/i.test(err.message);
+}
+
+async function requestCreateSite(name: string, apiToken: string): Promise<NetlifySiteInfo> {
   const res = await netlifyFetch(
     `${NETLIFY_API_BASE}/sites`,
     {
@@ -65,6 +72,25 @@ export async function createSite(name: string, apiToken: string): Promise<Netlif
     throw new NetlifyApiError('Netlify createSite returned an unexpected response shape');
   }
   return { siteId: data.id, siteName: data.name, url };
+}
+
+// Netlify subdomains are global across all Netlify accounts, so a plain
+// project slug (e.g. "portfolio") frequently collides with someone else's
+// site and the API rejects it with a 422. On that specific error, retry with
+// a random suffix appended until an available subdomain is found.
+export async function createSite(name: string, apiToken: string): Promise<NetlifySiteInfo> {
+  let attemptName = name;
+  for (let attempt = 1; attempt <= MAX_CREATE_SITE_ATTEMPTS; attempt++) {
+    try {
+      return await requestCreateSite(attemptName, apiToken);
+    } catch (err) {
+      if (attempt === MAX_CREATE_SITE_ATTEMPTS || !isSubdomainTakenError(err)) {
+        throw err;
+      }
+      attemptName = `${name}-${randomBytes(3).toString('hex')}`;
+    }
+  }
+  throw new NetlifyApiError('Netlify createSite failed: unable to find an available subdomain');
 }
 
 export interface NetlifyDeployResult {

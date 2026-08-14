@@ -48,6 +48,29 @@ async function walkHtmlFiles(dir: string, base = dir): Promise<string[]> {
   return files;
 }
 
+/**
+ * Netlify serves `/` from an `index.html` at the site root. Uploaded zips
+ * often don't have one (e.g. a single "accueil.html" or "home.html"), which
+ * leaves the published site with no working root page. If none of the
+ * scanned HTML files is already named index.html, rename the shallowest one
+ * (root level preferred, alphabetical as a tiebreaker) in place.
+ */
+async function ensureIndexHtml(stagingDir: string, htmlFiles: string[]): Promise<string[]> {
+  if (htmlFiles.length === 0 || htmlFiles.some((f) => path.basename(f) === 'index.html')) {
+    return htmlFiles;
+  }
+
+  const [chosen] = [...htmlFiles].sort((a, b) => {
+    const depthDiff = a.split(path.sep).length - b.split(path.sep).length;
+    return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
+  });
+  const chosenDir = path.dirname(chosen);
+  const renamedFile = chosenDir === '.' ? 'index.html' : path.join(chosenDir, 'index.html');
+  await fs.rename(path.join(stagingDir, chosen), path.join(stagingDir, renamedFile));
+
+  return htmlFiles.map((f) => (f === chosen ? renamedFile : f));
+}
+
 export async function scanUploadedZip(
   zipBuffer: Buffer,
   defaultLanguage: string,
@@ -65,7 +88,7 @@ export async function scanUploadedZip(
     throw new HttpError(400, 'INVALID_ZIP', `Fichier zip invalide : ${(err as Error).message}`);
   }
 
-  const htmlFiles = await walkHtmlFiles(stagingDir);
+  const htmlFiles = await ensureIndexHtml(stagingDir, await walkHtmlFiles(stagingDir));
   const content: ContentMap = {};
   const textKeys: string[] = [];
   const imageKeys: string[] = [];

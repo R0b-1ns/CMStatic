@@ -25,6 +25,14 @@ async function loadProject() {
     liveLink.hidden = false;
   }
 
+  if (config.netlify) {
+    document.getElementById('netlify-badge-link').href =
+      `https://app.netlify.com/projects/${encodeURIComponent(config.netlify.siteName)}/deploys`;
+    document.getElementById('netlify-badge-img').src =
+      `https://api.netlify.com/api/v1/badges/${encodeURIComponent(config.netlify.siteId)}/deploy-status`;
+    document.getElementById('netlify-badge-wrap').hidden = false;
+  }
+
   const contentList = document.getElementById('content-list');
   const keys = Object.keys(content);
   contentList.innerHTML =

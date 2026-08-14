@@ -4,6 +4,7 @@ import multer from 'multer';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
 import { readRegistry } from '../../services/projectRegistry';
 import { scanUploadedZip, createProject, deleteProject } from '../../services/adminProjectService';
+import { publishProject } from '../../services/publishService';
 import { readConfig, readContent, writeConfig, projectExists } from '../../services/projectStore';
 import type { ContentMap, ProjectConfig } from '../../types/project';
 
@@ -122,6 +123,18 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): Router {
       }
       await deleteProject(slug, deps.projectsRoot, deps.registryPath);
       res.status(204).send();
+    })
+  );
+
+  router.post(
+    '/:slug/publish',
+    asyncHandler(async (req, res) => {
+      const { slug } = req.params;
+      if (!(await projectExists(slug, deps.projectsRoot))) {
+        throw new HttpError(404, 'PROJECT_NOT_FOUND', `Projet "${slug}" introuvable`);
+      }
+      const config = await publishProject(slug, deps.projectsRoot, deps.netlifyApiToken);
+      res.json(config);
     })
   );
 

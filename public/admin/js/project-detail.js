@@ -150,6 +150,26 @@ document.getElementById('delete-btn').addEventListener('click', async () => {
   }
 });
 
+document.getElementById('publish-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('publish-btn');
+  const status = document.getElementById('publish-status');
+  btn.disabled = true;
+  status.hidden = false;
+  status.className = 'muted';
+  status.textContent = 'Publishing…';
+  try {
+    await AdminApi.publishProject(slug);
+    status.className = 'success';
+    status.textContent = 'Site is up to date ✅';
+    await loadProject();
+  } catch (err) {
+    status.className = 'error';
+    status.textContent = 'Publishing failed. Please try again in a moment.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 loadProject().catch((err) => {
   console.error(err);
   document

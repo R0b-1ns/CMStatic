@@ -153,3 +153,38 @@ describe('DELETE /api/admin/projects/:slug', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('POST /api/admin/projects/:slug/publish', () => {
+  it('publishes the project and returns the full config', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: ['client@lebasilic.fr'],
+      netlify: { siteId: 'site-1', siteName: 'le-basilic', url: 'https://le-basilic.netlify.app' },
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', { 'hero.title': { fr: 'Bienvenue' } }, projectsRoot);
+    const sourceDir = path.join(projectsRoot, 'le-basilic', 'source');
+    await fs.mkdir(sourceDir, { recursive: true });
+    await fs.writeFile(path.join(sourceDir, 'index.html'), '<h1 data-edit="hero.title">x</h1>', 'utf-8');
+
+    vi.mocked(deploySite).mockResolvedValue({ deployId: 'd1', state: 'uploading', deployUrl: 'https://x.netlify.app' });
+
+    const res = await request(buildApp()).post('/api/admin/projects/le-basilic/publish');
+
+    expect(res.status).toBe(200);
+    expect(res.body.lastPublishedAt).not.toBeNull();
+    // Unlike the client-facing publish route, the admin sees the full config.
+    expect(res.body.authorizedEmails).toEqual(['client@lebasilic.fr']);
+    expect(res.body.netlify.siteId).toBe('site-1');
+  });
+
+  it('returns 404 for an unknown project', async () => {
+    const res = await request(buildApp()).post('/api/admin/projects/unknown/publish');
+    expect(res.status).toBe(404);
+  });
+});

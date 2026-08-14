@@ -51,6 +51,7 @@ const AdminApi = (() => {
     updateProject: (slug, payload) =>
       request(`/projects/${encodeURIComponent(slug)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
     deleteProject: (slug) => request(`/projects/${encodeURIComponent(slug)}`, { method: 'DELETE' }),
+    publishProject: (slug) => request(`/projects/${encodeURIComponent(slug)}/publish`, { method: 'POST' }),
     listHistory: (slug) => request(`/projects/${encodeURIComponent(slug)}/history`),
     rollback: (slug, filename) =>
       request(`/projects/${encodeURIComponent(slug)}/history/${encodeURIComponent(filename)}/rollback`, {

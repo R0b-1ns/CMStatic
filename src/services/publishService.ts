@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { readConfig, readContent, writeConfig, getProjectDir } from './projectStore';
-import { snapshotContent } from './historyService';
+import { snapshotContentIfChanged } from './historyService';
 import { generateSite } from './siteGenerator';
 import { zipDirectory } from './zipService';
 import { deploySite } from './netlifyClient';
@@ -38,7 +38,7 @@ export async function publishProject(
   const sourceDir = path.join(projectDir, 'source');
   const content = await readContent(slug, projectsRoot);
 
-  await snapshotContent(projectDir, content);
+  await snapshotContentIfChanged(projectDir, content);
 
   const distDir = path.join(projectDir, 'dist');
   // Client-uploaded images live in projects/<slug>/assets/ and are referenced

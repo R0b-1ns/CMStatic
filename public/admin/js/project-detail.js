@@ -30,7 +30,7 @@ async function loadProject() {
     document.getElementById('netlify-badge-link').href =
       `https://app.netlify.com/projects/${encodeURIComponent(config.netlify.siteName)}/deploys`;
     document.getElementById('netlify-badge-img').src =
-      `https://api.netlify.com/api/v1/badges/${encodeURIComponent(config.netlify.siteId)}/deploy-status`;
+      `https://api.netlify.com/api/v1/badges/${encodeURIComponent(config.netlify.siteId)}/deploy-status?t=${Date.now()}`;
     document.getElementById('netlify-badge-wrap').hidden = false;
   }
 
@@ -162,13 +162,14 @@ document.getElementById('publish-btn').addEventListener('click', async () => {
     await AdminApi.publishProject(slug);
     status.className = 'success';
     status.textContent = 'Site is up to date ✅';
-    await loadProject();
   } catch (err) {
+    console.error(err);
     status.className = 'error';
-    status.textContent = 'Publishing failed. Please try again in a moment.';
+    status.textContent = `Publishing failed: ${err.message}`;
   } finally {
     btn.disabled = false;
   }
+  await loadProject();
 });
 
 loadProject().catch((err) => {

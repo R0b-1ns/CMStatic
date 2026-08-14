@@ -2,7 +2,13 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { snapshotContent, listHistory, rotateHistory, readHistorySnapshot } from '../../src/services/historyService';
+import {
+  snapshotContent,
+  snapshotContentIfChanged,
+  listHistory,
+  rotateHistory,
+  readHistorySnapshot,
+} from '../../src/services/historyService';
 
 let projectDir: string;
 
@@ -59,6 +65,35 @@ describe('listHistory', () => {
 
     const files = await listHistory(projectDir);
     expect(files).toEqual([later, earlier]);
+  });
+});
+
+describe('snapshotContentIfChanged', () => {
+  it('returns null and writes nothing when content matches the most recent snapshot', async () => {
+    const content = { 'hero.title': { fr: 'Bonjour' } };
+    const first = await snapshotContentIfChanged(projectDir, content);
+    expect(first).not.toBeNull();
+
+    const second = await snapshotContentIfChanged(projectDir, content);
+    expect(second).toBeNull();
+
+    const files = await listHistory(projectDir);
+    expect(files).toHaveLength(1);
+  });
+
+  it('writes a new snapshot when content differs from the most recent one', async () => {
+    await snapshotContentIfChanged(projectDir, { 'hero.title': { fr: 'Bonjour' } });
+    const second = await snapshotContentIfChanged(projectDir, { 'hero.title': { fr: 'Salut' } });
+    expect(second).not.toBeNull();
+
+    const files = await listHistory(projectDir);
+    expect(files).toHaveLength(2);
+  });
+
+  it('treats key order as insignificant when comparing content', async () => {
+    await snapshotContentIfChanged(projectDir, { a: { fr: '1' }, b: { fr: '2' } });
+    const second = await snapshotContentIfChanged(projectDir, { b: { fr: '2' }, a: { fr: '1' } });
+    expect(second).toBeNull();
   });
 });
 

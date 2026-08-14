@@ -45,6 +45,33 @@ export async function snapshotContent(projectDir: string, content: ContentMap): 
   return filename;
 }
 
+function canonicalizeContent(content: ContentMap): string {
+  const sortedKeys = Object.keys(content).sort();
+  const normalized = sortedKeys.map((key) => {
+    const entry = content[key];
+    const sortedLangs = Object.keys(entry).sort();
+    return [key, sortedLangs.map((lang) => [lang, entry[lang]])];
+  });
+  return JSON.stringify(normalized);
+}
+
+/**
+ * Same as snapshotContent, but skips writing a new snapshot (and returns
+ * null) when content is identical to the most recent existing snapshot —
+ * so republishing unchanged content (e.g. retrying a failed deploy) doesn't
+ * burn through MAX_HISTORY and evict real rollback points.
+ */
+export async function snapshotContentIfChanged(projectDir: string, content: ContentMap): Promise<string | null> {
+  const [latest] = await listHistory(projectDir);
+  if (latest) {
+    const previous = await readHistorySnapshot(projectDir, latest);
+    if (canonicalizeContent(previous) === canonicalizeContent(content)) {
+      return null;
+    }
+  }
+  return snapshotContent(projectDir, content);
+}
+
 export async function listHistory(projectDir: string): Promise<string[]> {
   const dir = historyDir(projectDir);
   try {

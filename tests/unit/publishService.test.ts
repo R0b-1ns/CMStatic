@@ -110,6 +110,24 @@ describe('publishProject', () => {
     expect(distHtml).toContain('src="/assets/shared/hero-image-123-abcdef.png"');
   });
 
+  it('does not create a new history snapshot when republishing unchanged content', async () => {
+    await writeConfig('le-basilic', baseConfig, projectsRoot);
+    await writeContent('le-basilic', { 'hero.title': { fr: 'Bienvenue' } }, projectsRoot);
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    const sourceDir = path.join(projectDir, 'source');
+    await fs.mkdir(sourceDir, { recursive: true });
+    await fs.writeFile(path.join(sourceDir, 'index.html'), '<h1 data-edit="hero.title">x</h1>', 'utf-8');
+
+    vi.mocked(deploySite).mockResolvedValue({ deployId: 'd1', state: 'uploading', deployUrl: 'https://x.netlify.app' });
+
+    await publishProject('le-basilic', projectsRoot, 'fake-token');
+    await publishProject('le-basilic', projectsRoot, 'fake-token');
+    await publishProject('le-basilic', projectsRoot, 'fake-token');
+
+    const history = await listHistory(projectDir);
+    expect(history).toHaveLength(1);
+  });
+
   it('publishes a project that has never had an image uploaded (no assets dir) without throwing', async () => {
     await writeConfig('le-basilic', baseConfig, projectsRoot);
     await writeContent('le-basilic', { 'hero.title': { fr: 'Bienvenue' } }, projectsRoot);

@@ -10,6 +10,7 @@ import { createProjectsRouter } from '../../src/routes/admin/projects.routes';
 import { errorHandler } from '../../src/middleware/errorHandler';
 import { writeConfig, writeContent } from '../../src/services/projectStore';
 import type { ProjectConfig } from '../../src/types/project';
+import { CLIENT_SESSION_COOKIE } from '../../src/middleware/clientAuth';
 
 vi.mock('../../src/services/netlifyClient', () => ({
   createSite: vi.fn(),
@@ -47,7 +48,14 @@ function buildApp() {
   app.use(express.json());
   app.use(
     '/api/admin/projects',
-    createProjectsRouter({ projectsRoot, registryPath, stagingRoot, netlifyApiToken: 'fake-token' })
+    createProjectsRouter({
+      projectsRoot,
+      registryPath,
+      stagingRoot,
+      netlifyApiToken: 'fake-token',
+      sessionSecret: 'test-secret',
+      secureCookies: false,
+    })
   );
   app.use(errorHandler);
   return app;
@@ -185,6 +193,35 @@ describe('POST /api/admin/projects/:slug/publish', () => {
 
   it('returns 404 for an unknown project', async () => {
     const res = await request(buildApp()).post('/api/admin/projects/unknown/publish');
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /api/admin/projects/:slug/edit-session', () => {
+  it('sets a client session cookie for the project and redirects to the editor', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: null,
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent('le-basilic', {}, projectsRoot);
+
+    const res = await request(buildApp()).get('/api/admin/projects/le-basilic/edit-session');
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('/edit/le-basilic');
+    const cookies = res.headers['set-cookie'] as unknown as string[];
+    expect(cookies.some((c) => c.startsWith(`${CLIENT_SESSION_COOKIE}=`))).toBe(true);
+  });
+
+  it('returns 404 for an unknown project', async () => {
+    const res = await request(buildApp()).get('/api/admin/projects/unknown/edit-session');
     expect(res.status).toBe(404);
   });
 });

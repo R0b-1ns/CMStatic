@@ -48,6 +48,8 @@ export function createApp(config: AppConfig): Express {
     registryPath: config.registryPath,
     stagingRoot: config.stagingRoot,
     netlifyApiToken: config.netlifyApiToken,
+    sessionSecret: config.sessionSecret,
+    secureCookies: config.secureCookies,
   };
 
   app.use('/api/admin/projects', adminAuth, createProjectsRouter(projectsDeps));

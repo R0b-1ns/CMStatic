@@ -7,12 +7,17 @@ import { scanUploadedZip, createProject, deleteProject } from '../../services/ad
 import { publishProject } from '../../services/publishService';
 import { readConfig, readContent, writeConfig, projectExists } from '../../services/projectStore';
 import type { ContentMap, ProjectConfig } from '../../types/project';
+import { signSession } from '../../utils/jwt';
+import { CLIENT_SESSION_COOKIE } from '../../middleware/clientAuth';
+import { SESSION_TTL_SECONDS } from '../../config/constants';
 
 export interface ProjectsRouterDeps {
   projectsRoot: string;
   registryPath: string;
   stagingRoot: string;
   netlifyApiToken: string;
+  sessionSecret: string;
+  secureCookies: boolean;
 }
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
@@ -135,6 +140,24 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): Router {
       }
       const config = await publishProject(slug, deps.projectsRoot, deps.netlifyApiToken);
       res.json(config);
+    })
+  );
+
+  router.get(
+    '/:slug/edit-session',
+    asyncHandler(async (req, res) => {
+      const { slug } = req.params;
+      if (!(await projectExists(slug, deps.projectsRoot))) {
+        throw new HttpError(404, 'PROJECT_NOT_FOUND', `Projet "${slug}" introuvable`);
+      }
+      const sessionToken = signSession({ slug, email: 'admin' }, deps.sessionSecret, SESSION_TTL_SECONDS, 'client');
+      res.cookie(CLIENT_SESSION_COOKIE, sessionToken, {
+        httpOnly: true,
+        secure: deps.secureCookies,
+        sameSite: 'lax',
+        maxAge: SESSION_TTL_SECONDS * 1000,
+      });
+      res.redirect(`/edit/${encodeURIComponent(slug)}`);
     })
   );
 

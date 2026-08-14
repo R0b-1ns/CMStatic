@@ -18,6 +18,7 @@ async function loadProject() {
   document.getElementById('authorizedEmails').value = config.authorizedEmails.join(', ');
   document.getElementById('editor-link').href = `/edit/${encodeURIComponent(slug)}`;
   document.getElementById('editor-link').textContent = `/edit/${slug} →`;
+  document.getElementById('open-editor-link').href = `/api/admin/projects/${encodeURIComponent(slug)}/edit-session`;
 
   const liveLink = document.getElementById('live-url-link');
   if (config.netlify && config.netlify.url) {

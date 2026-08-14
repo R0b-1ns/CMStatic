@@ -11,6 +11,7 @@ import { errorHandler } from '../../src/middleware/errorHandler';
 import { writeConfig, writeContent } from '../../src/services/projectStore';
 import type { ProjectConfig } from '../../src/types/project';
 import { CLIENT_SESSION_COOKIE } from '../../src/middleware/clientAuth';
+import { verifySession } from '../../src/utils/jwt';
 
 vi.mock('../../src/services/netlifyClient', () => ({
   createSite: vi.fn(),
@@ -216,8 +217,12 @@ describe('GET /api/admin/projects/:slug/edit-session', () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe('/edit/le-basilic');
-    const cookies = res.headers['set-cookie'] as unknown as string[];
-    expect(cookies.some((c) => c.startsWith(`${CLIENT_SESSION_COOKIE}=`))).toBe(true);
+    const setCookie = res.headers['set-cookie']?.[0] ?? '';
+    const sessionToken = setCookie.match(new RegExp(`${CLIENT_SESSION_COOKIE}=([^;]+)`))?.[1] ?? '';
+    const session = verifySession<{ slug: string; email: string }>(sessionToken, 'test-secret', 'client');
+    // toMatchObject (not toEqual): signSession/verifySession also embed iat/exp/type
+    // claims, so an exact-shape match would fail on those extra fields.
+    expect(session).toMatchObject({ slug: 'le-basilic', email: 'admin' });
   });
 
   it('returns 404 for an unknown project', async () => {

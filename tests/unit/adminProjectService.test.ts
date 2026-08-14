@@ -83,6 +83,12 @@ describe('createProject', () => {
     stagingParent = path.join(root, 'staging');
     await fs.mkdir(stagingParent, { recursive: true });
     vi.mocked(createSite).mockReset();
+    vi.mocked(deploySite).mockReset();
+    vi.mocked(deploySite).mockResolvedValue({
+      deployId: 'deploy-1',
+      state: 'uploading',
+      deployUrl: 'https://le-basilic.netlify.app',
+    });
   });
 
   afterEach(async () => {
@@ -133,6 +139,13 @@ describe('createProject', () => {
       'utf-8'
     );
     expect(movedFile).toContain('data-edit="hero.title"');
+
+    expect(config.lastPublishedAt).not.toBeNull();
+    expect(vi.mocked(deploySite)).toHaveBeenCalledWith('site-1', expect.any(Buffer), 'fake-token');
+
+    const distHtml = await fs.readFile(path.join(projectsRoot, 'le-basilic', 'dist', 'index.html'), 'utf-8');
+    expect(distHtml).toContain('Bienvenue');
+    expect(distHtml).not.toContain('data-edit');
 
     await expect(fs.access(path.join(stagingParent, stagingId))).rejects.toThrow();
   });
@@ -231,6 +244,48 @@ describe('createProject', () => {
     expect(caught).toBeInstanceOf(HttpError);
     expect((caught as HttpError).code).toBe('INVALID_NAME');
     expect(vi.mocked(createSite)).not.toHaveBeenCalled();
+  });
+
+  it('creates the project successfully even when the initial deploy fails, leaving lastPublishedAt null', async () => {
+    const stagingId = randomBytes(16).toString('hex');
+    await fs.mkdir(path.join(stagingParent, stagingId), { recursive: true });
+    await fs.writeFile(
+      path.join(stagingParent, stagingId, 'index.html'),
+      '<h1 data-edit="hero.title">Bienvenue</h1>',
+      'utf-8'
+    );
+
+    vi.mocked(createSite).mockResolvedValue({
+      siteId: 'site-1',
+      siteName: 'le-basilic',
+      url: 'https://le-basilic.netlify.app',
+    });
+    vi.mocked(deploySite).mockRejectedValueOnce(new Error('Netlify unavailable'));
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const config = await createProject({
+      stagingId,
+      stagingRoot: stagingParent,
+      projectsRoot,
+      registryPath,
+      name: 'Le Basilic',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      content: { 'hero.title': { fr: 'Bienvenue' } },
+      netlifyApiToken: 'fake-token',
+    });
+
+    expect(config.lastPublishedAt).toBeNull();
+    expect(config.netlify).toEqual({
+      siteId: 'site-1',
+      siteName: 'le-basilic',
+      url: 'https://le-basilic.netlify.app',
+    });
+    expect(await projectExists('le-basilic', projectsRoot)).toBe(true);
+    expect(warnSpy).toHaveBeenCalled();
+
+    warnSpy.mockRestore();
   });
 
   it('leaves no phantom project directory at the final location if createSite fails mid-creation, and preserves the staged upload', async () => {

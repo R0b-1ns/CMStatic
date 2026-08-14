@@ -156,6 +156,29 @@ export async function createProject(params: CreateProjectParams): Promise<Projec
 
   const site = await createSite(slug, netlifyApiToken);
 
+  let lastPublishedAt: string | null = null;
+  try {
+    const distDir = path.join(buildDir, 'dist');
+    await generateSite({
+      sourceDir: buildSourceDir,
+      outDir: distDir,
+      content,
+      languages,
+      defaultLanguage,
+    });
+    const zipBuffer = await zipDirectory(distDir);
+    await deploySite(site.siteId, zipBuffer, netlifyApiToken);
+    lastPublishedAt = new Date().toISOString();
+  } catch (err) {
+    // The Netlify site already exists at this point (createSite succeeded), so
+    // failing the whole creation over a flaky first deploy would strand the
+    // project in .creating/ with a leaked, empty Netlify site and no way for
+    // the admin to recover it short of a manual filesystem fix. Instead, leave
+    // lastPublishedAt null and let creation finish — the admin can retry from
+    // the "Publish" button (see Task 3).
+    console.warn(`Initial deploy failed for project "${slug}":`, err);
+  }
+
   const config: ProjectConfig = {
     name,
     slug,
@@ -164,7 +187,7 @@ export async function createProject(params: CreateProjectParams): Promise<Projec
     defaultLanguage,
     authorizedEmails,
     netlify: site,
-    lastPublishedAt: null,
+    lastPublishedAt,
   };
 
   await fs.writeFile(path.join(buildDir, 'config.json'), JSON.stringify(config, null, 2), 'utf-8');

@@ -13,8 +13,9 @@ import type { ProjectConfig } from '../../src/types/project';
 
 vi.mock('../../src/services/netlifyClient', () => ({
   createSite: vi.fn(),
+  deploySite: vi.fn(),
 }));
-import { createSite } from '../../src/services/netlifyClient';
+import { createSite, deploySite } from '../../src/services/netlifyClient';
 
 let projectsRoot: string;
 let registryPath: string;
@@ -29,6 +30,12 @@ beforeEach(async () => {
   stagingRoot = path.join(root, 'staging');
   await fs.mkdir(stagingRoot, { recursive: true });
   vi.mocked(createSite).mockReset();
+  vi.mocked(deploySite).mockReset();
+  vi.mocked(deploySite).mockResolvedValue({
+    deployId: 'deploy-1',
+    state: 'uploading',
+    deployUrl: 'https://le-basilic.netlify.app',
+  });
 });
 
 afterEach(async () => {

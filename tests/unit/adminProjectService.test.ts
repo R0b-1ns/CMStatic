@@ -13,7 +13,7 @@ import {
 } from '../../src/services/adminProjectService';
 import { readConfig, readContent, writeConfig, writeContent, getProjectDir, projectExists } from '../../src/services/projectStore';
 import { readRegistry, upsertProjectSummary } from '../../src/services/projectRegistry';
-import { snapshotContent } from '../../src/services/historyService';
+import { snapshotContent, listHistory } from '../../src/services/historyService';
 import { HttpError } from '../../src/middleware/errorHandler';
 import type { ProjectConfig } from '../../src/types/project';
 
@@ -390,6 +390,40 @@ describe('exportProject', () => {
     expect(indexHtml).toContain('Bienvenue');
     expect(indexHtml).not.toContain('data-edit');
   });
+
+  it('copies client-uploaded assets into the exported zip so /assets/... URLs resolve', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: null,
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent(
+      'le-basilic',
+      { 'hero.image': { shared: '/assets/shared/hero-image-123-abcdef.png' } },
+      projectsRoot
+    );
+
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    const sourceDir = path.join(projectDir, 'source');
+    await fs.mkdir(sourceDir, { recursive: true });
+    await fs.writeFile(path.join(sourceDir, 'index.html'), '<img data-edit-img="hero.image" src="x.png">', 'utf-8');
+    // Mirrors exactly what the images route leaves behind on disk.
+    const uploadedDir = path.join(projectDir, 'assets', 'shared');
+    await fs.mkdir(uploadedDir, { recursive: true });
+    await fs.writeFile(path.join(uploadedDir, 'hero-image-123-abcdef.png'), Buffer.from('fake-png-bytes'));
+
+    const zipBuffer = await exportProject('le-basilic', projectsRoot);
+    const zip = new AdmZip(zipBuffer);
+
+    expect(zip.getEntries().some((e) => e.entryName === 'assets/shared/hero-image-123-abcdef.png')).toBe(true);
+    expect(zip.readAsText('index.html')).toContain('src="/assets/shared/hero-image-123-abcdef.png"');
+  });
 });
 
 describe('rollbackProject', () => {
@@ -510,5 +544,6 @@ describe('rollbackProject', () => {
     );
 
     expect(await readContent('le-basilic', projectsRoot)).toEqual({ 'hero.title': { fr: 'Texte' } });
+    expect(await listHistory(projectDir)).toHaveLength(1);
   });
 });

@@ -21,11 +21,17 @@ export function createHistoryRouter(deps: HistoryRouterDeps): Router {
         throw new HttpError(404, 'PROJECT_NOT_FOUND', `Projet "${slug}" introuvable`);
       }
       const files = await listHistory(getProjectDir(slug, deps.projectsRoot));
-      const history = files.map((filename, index) => ({
-        filename,
-        timestamp: parseSnapshotTimestamp(filename),
-        position: index + 1,
-      }));
+      const parsed: { filename: string; timestamp: string }[] = [];
+      for (const filename of files) {
+        try {
+          parsed.push({ filename, timestamp: parseSnapshotTimestamp(filename) });
+        } catch {
+          // Skip files that don't match the snapshot filename shape (e.g. a
+          // stray/foreign .json file in history/) rather than 500ing the
+          // whole list and taking down rollback for every other, good version.
+        }
+      }
+      const history = parsed.map((entry, index) => ({ ...entry, position: index + 1 }));
       res.json({ history });
     })
   );

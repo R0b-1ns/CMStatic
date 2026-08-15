@@ -11,7 +11,7 @@ import { upsertProjectSummary, removeProjectSummary } from './projectRegistry';
 import { generateSite } from './siteGenerator';
 import { zipDirectory } from './zipService';
 import { createSite, deploySite } from './netlifyClient';
-import { buildAndDeploySite } from './siteDeployService';
+import { buildAndDeploySite, directoryExists } from './siteDeployService';
 import { snapshotContent, readHistorySnapshot } from './historyService';
 import type { ProjectConfig } from '../types/project';
 import { HttpError } from '../middleware/errorHandler';
@@ -218,12 +218,15 @@ export async function exportProject(slug: string, projectsRoot: string): Promise
 
   const exportDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cmstatic-export-'));
   try {
+    const projectAssetsDir = path.join(projectDir, 'assets');
+    const hasAssets = await directoryExists(projectAssetsDir);
     await generateSite({
       sourceDir,
       outDir: exportDir,
       content,
       languages: config.languages,
       defaultLanguage: config.defaultLanguage,
+      ...(hasAssets ? { assetsDir: projectAssetsDir } : {}),
     });
     return await zipDirectory(exportDir);
   } finally {

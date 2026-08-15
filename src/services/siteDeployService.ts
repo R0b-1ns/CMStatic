@@ -29,8 +29,9 @@ export interface BuildAndDeploySiteParams {
  * Client-uploaded images live in projectDir/assets/ and are referenced from
  * content.json as root-relative /assets/... URLs, so they must be copied
  * into distDir/assets/ or every deployed page 404s on every uploaded image.
- * The directory only exists once a first image has been uploaded, and
- * generateSite throws on a missing assetsDir, so it's only passed when present.
+ * The directory only exists once a first image has been uploaded. `fs.cp`
+ * throws ENOENT if `assetsDir` is passed but doesn't exist on disk, so it's
+ * only passed once `directoryExists()` confirms it's present.
  */
 export async function buildAndDeploySite(params: BuildAndDeploySiteParams): Promise<void> {
   const { projectDir, sourceDir, distDir, content, languages, defaultLanguage, siteId, netlifyApiToken } = params;

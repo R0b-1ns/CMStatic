@@ -35,7 +35,8 @@
   pointer-events: none;
 }
 .cmstatic-image-wrapper:hover .cmstatic-image-overlay,
-.cmstatic-editable-image:hover > .cmstatic-image-overlay {
+.cmstatic-editable-image:hover > .cmstatic-image-overlay,
+.cmstatic-image-host:hover > .cmstatic-image-overlay {
   opacity: 1;
   pointer-events: auto;
 }

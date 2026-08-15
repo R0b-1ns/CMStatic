@@ -45,8 +45,9 @@
     const detachBtn = document.createElement('button');
     detachBtn.type = 'button';
     detachBtn.className = 'cmstatic-image-btn cmstatic-image-btn--secondary';
-    // Reflects the state seeded by init() from the real content on load,
-    // not just state set by a click during this page session.
+    // Reflects the state seeded by bindImageField's fetchContentData() lookup
+    // (run before setupImageField, whether on the initial page scan or a
+    // later rebind), not just state set by a click during this page session.
     detachBtn.textContent = alreadyDetached ? 'Image detached ✓' : 'Different image per language';
 
     const fileInput = document.createElement('input');
@@ -105,6 +106,11 @@
         el.dataset.cmstaticDetached = 'true';
         detachBtn.textContent = 'Image detached ✓';
         overlay.classList.remove('cmstatic-save-error');
+        // Keep the tracked state in sync so a later repair pass (triggered
+        // by the page's own script stripping data-cmstatic-detached) has an
+        // up-to-date value to restore from, not the stale one from bind time.
+        const state = imageFieldState.get(el);
+        if (state) state.detached = true;
       } catch (err) {
         overlay.classList.add('cmstatic-save-error');
       } finally {
@@ -121,21 +127,44 @@
   function setupImageField(el, alreadyDetached) {
     const key = el.getAttribute('data-edit-img');
     el.classList.add('cmstatic-editable-image');
-    // Seed the detached flag from real content (set by init(), below)
-    // *before* wiring up listeners, so a page reload after a previous
-    // detach doesn't forget it: the upload handler reads this flag to
-    // decide whether to scope the FormData to the active language, and
+    // Seed the detached flag from real content, looked up by bindImageField's
+    // fetchContentData().then() above (on the initial page scan or any later
+    // rebind) *before* wiring up listeners, so a page reload after a
+    // previous detach doesn't forget it: the upload handler reads this flag
+    // to decide whether to scope the FormData to the active language, and
     // the detach handler reads it to avoid re-running (and overwriting
     // per-language values) on a key that's already detached.
     if (alreadyDetached) {
       el.dataset.cmstaticDetached = 'true';
     }
-    if (el.tagName === 'IMG') {
+    // `host` is the element the overlay is appended to (and, for the
+    // WeakMap below, the element to re-append a repaired overlay to later).
+    let host;
+    if (el.tagName === 'IMG' && el.parentNode && el.parentNode.tagName === 'PICTURE') {
+      // <picture> requires <img> to stay a *direct* child for its
+      // art-direction (choosing between <source> candidates) to keep
+      // working, so we can't wrap el in a synthetic div here the way the
+      // plain-<img> branch below does. Wrapping would also swap out
+      // el.parentNode from under the page's own runtime, which may still
+      // hold a reference to this <picture> and later call
+      // parentNode.removeChild(el) against it directly -- with a wrapper
+      // div spliced in between, that throws NotFoundError. Use the same
+      // non-wrapping approach as the non-img branch instead: position the
+      // <picture> itself (if static) and append the overlay as its child,
+      // a sibling of <img> rather than a new ancestor of it. <picture> only
+      // inspects <source>/<img> children when picking an image, so an
+      // extra sibling element doesn't affect art-direction.
+      host = el.parentNode;
+      host.classList.add('cmstatic-image-host');
+      if (window.getComputedStyle(host).position === 'static') {
+        host.style.position = 'relative';
+      }
+    } else if (el.tagName === 'IMG') {
       const wrapper = document.createElement('div');
       wrapper.className = 'cmstatic-image-wrapper';
       el.parentNode.insertBefore(wrapper, el);
       wrapper.appendChild(el);
-      wrapper.appendChild(buildImageOverlay(el, key, alreadyDetached));
+      host = wrapper;
     } else {
       // Non-img elements (background-image via inline style) get the overlay
       // appended as their own child instead of being wrapped, so an existing
@@ -143,11 +172,23 @@
       if (window.getComputedStyle(el).position === 'static') {
         el.style.position = 'relative';
       }
-      el.appendChild(buildImageOverlay(el, key, alreadyDetached));
+      host = el;
     }
+    const overlay = buildImageOverlay(el, key, alreadyDetached);
+    host.appendChild(overlay);
+    // Tracked so a later repair pass (see bindImageField) can tell whether
+    // the page's own script detached our overlay from the document, and if
+    // so knows where to re-append a fresh one, plus has a source of truth
+    // for the detached flag independent of the DOM attribute.
+    imageFieldState.set(el, { host, overlay, detached: !!alreadyDetached });
   }
 
   let contentDataPromise = null;
+  // Memoized: every image field's bindImageField call needs this same
+  // content lookup to seed its detached flag, whether it's running during
+  // the initial page scan or a later rebind triggered by the
+  // MutationObserver, so caching the in-flight/resolved promise here avoids
+  // firing a redundant EditorApi.getContent(slug) request per field.
   function fetchContentData() {
     if (!contentDataPromise) {
       contentDataPromise = EditorApi.getContent(slug).catch(() => null);
@@ -166,6 +207,15 @@
   // authoritative even after such an attribute wipe.
   const wiredTextFields = new WeakSet();
   const wiredImageFields = new WeakSet();
+
+  // Per-bound-image-field state, keyed by the img/background element (not
+  // the overlay itself, since the overlay is what can go missing). Lets a
+  // repair pass tell whether the page's own script detached our overlay
+  // from the document (host + overlay let it re-append a fresh one in the
+  // right place) and holds our own source of truth for the detached flag,
+  // independent of the data-cmstatic-detached DOM attribute the page's own
+  // attribute-patching could otherwise strip without us noticing.
+  const imageFieldState = new WeakMap();
 
   // Re-applies the marks setupTextField sets on first bind, without touching
   // listeners. Safe to call repeatedly: each check is a no-op once the mark
@@ -194,10 +244,33 @@
   function bindImageField(el) {
     if (wiredImageFields.has(el)) {
       // Setup (sync or still-pending async) already claimed this element.
-      // Only restore the class if the page's own script stripped it —
-      // never re-run setupImageField, which would insert a second wrapper
-      // and overlay.
+      // Never re-run setupImageField, which would insert a second
+      // wrapper/host and overlay — only repair what the page's own script
+      // may have stripped or removed.
       if (!el.classList.contains('cmstatic-editable-image')) el.classList.add('cmstatic-editable-image');
+      const state = imageFieldState.get(el);
+      if (state) {
+        // Restore data-cmstatic-detached from our own tracked state if a
+        // page's attribute patch stripped it but the field is actually
+        // detached. We don't trust the DOM attribute as the sole source of
+        // truth for this precisely because the page's own script is what
+        // can silently corrupt it — losing this quietly makes the next
+        // upload overwrite the shared image instead of the per-language one.
+        if (state.detached && el.dataset.cmstaticDetached !== 'true') {
+          el.dataset.cmstaticDetached = 'true';
+        }
+        // Re-attach the overlay (upload/detach controls) if the page's own
+        // script removed it from the DOM. A fresh overlay is cheap to build
+        // and carries no duplicate-listener risk: the wiredImageFields guard
+        // above is what protects the *image* element's own listeners, and
+        // the overlay's buttons are new objects either way.
+        if (!state.overlay || !state.overlay.isConnected) {
+          const key = el.getAttribute('data-edit-img');
+          const overlay = buildImageOverlay(el, key, state.detached);
+          state.host.appendChild(overlay);
+          state.overlay = overlay;
+        }
+      }
       return;
     }
     // Marked synchronously, before the async fetch below resolves, so a
@@ -247,14 +320,24 @@
         }
       });
     });
-    observer.observe(document.body, {
+    // Observe documentElement rather than body: if the page's own script
+    // ever replaces document.body itself (not just body's children), an
+    // observer attached directly to the old body node would stay attached
+    // to a now-detached node and silently stop firing, with no error to
+    // signal it. documentElement is never replaced this way.
+    observer.observe(document.documentElement, {
       childList: true,
       subtree: true,
       attributes: true,
-      // Scoped to just the two attributes our own binding depends on, so
-      // this doesn't fire on unrelated attribute churn (e.g. inline `style`
+      // Scoped to just the attributes our own binding depends on, so this
+      // doesn't fire on unrelated attribute churn (e.g. inline `style`
       // changes from the page's own scroll/hover animations).
-      attributeFilter: ['contenteditable', 'class'],
+      // data-cmstatic-detached is included because it's not just cosmetic:
+      // if the page's attribute-patching strips it without removing
+      // data-edit-img itself, the upload handler silently stops scoping
+      // uploads to the active language, overwriting the shared image
+      // instead — the repair path above restores it from imageFieldState.
+      attributeFilter: ['contenteditable', 'class', 'data-cmstatic-detached'],
     });
   }
 

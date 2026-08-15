@@ -147,32 +147,54 @@
     }
   }
 
-  async function init() {
-    document.querySelectorAll('[data-edit]').forEach(setupTextField);
-
-    const imageEls = document.querySelectorAll('[data-edit-img]');
-    if (imageEls.length === 0) return;
-
-    // One content fetch for the whole page (not per-element) so every
-    // [data-edit-img] can be seeded with its real detached/not-detached
-    // state before any click/change listener is wired up. Without this,
-    // a fresh preview document (every language-tab switch or reload
-    // creates one — see preview.routes.ts) would forget that a key was
-    // already detached in a previous session.
-    let data = null;
-    try {
-      data = await EditorApi.getContent(slug);
-    } catch (err) {
-      // Fall back to treating every image as not-yet-detached; detach and
-      // upload still work correctly for a first-time detach in this case.
+  let contentDataPromise = null;
+  function fetchContentData() {
+    if (!contentDataPromise) {
+      contentDataPromise = EditorApi.getContent(slug).catch(() => null);
     }
+    return contentDataPromise;
+  }
 
-    imageEls.forEach((el) => {
-      const key = el.getAttribute('data-edit-img');
+  function bindTextField(el) {
+    if (el.classList.contains('cmstatic-editable')) return;
+    setupTextField(el);
+  }
+
+  function bindImageField(el) {
+    if (el.classList.contains('cmstatic-editable-image') || el.dataset.cmstaticBinding === 'true') return;
+    el.dataset.cmstaticBinding = 'true';
+    const key = el.getAttribute('data-edit-img');
+    fetchContentData().then((data) => {
       const entry = (data && data.content && data.content[key]) || {};
       const alreadyDetached = Object.prototype.hasOwnProperty.call(entry, lang);
       setupImageField(el, alreadyDetached);
     });
+  }
+
+  function bindElement(el) {
+    if (el.hasAttribute('data-edit')) bindTextField(el);
+    if (el.hasAttribute('data-edit-img')) bindImageField(el);
+  }
+
+  // Binds every matching element under (and including) root. Used both for the
+  // initial document scan and, via the MutationObserver below, for subtrees a
+  // page's own script inserts after load (e.g. a client-side framework
+  // replacing its mount point with freshly rendered DOM — the new elements
+  // carry the same data-edit attributes but none of our bindings).
+  function bindTree(root) {
+    if (!root || root.nodeType !== Node.ELEMENT_NODE) return;
+    bindElement(root);
+    root.querySelectorAll('[data-edit], [data-edit-img]').forEach(bindElement);
+  }
+
+  function init() {
+    bindTree(document.body);
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        mutation.addedNodes.forEach(bindTree);
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
   }
 
   init();

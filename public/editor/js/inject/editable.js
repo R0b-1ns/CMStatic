@@ -124,9 +124,32 @@
     return overlay;
   }
 
+  // Wraps a plain <img> in a positioning div so the overlay has somewhere to
+  // attach without disturbing the img's own layout. Shared by setupImageField
+  // (first bind) and bindImageField's repair path (re-wrapping an img the
+  // page's own script re-parented out of a previous wrapper). Requires
+  // el.parentNode to be non-null — callers are responsible for that check.
+  function wrapInImageWrapper(el) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'cmstatic-image-wrapper';
+    el.parentNode.insertBefore(wrapper, el);
+    wrapper.appendChild(el);
+    return wrapper;
+  }
+
   function setupImageField(el, alreadyDetached) {
     // Never called for a <picture>-hosted <img> — bindImageField filters
     // those out before reaching here. See the comment there for why.
+    // A MutationObserver callback runs as a microtask after the mutations it
+    // reports, so a node can be removed from the document again before we
+    // get here (e.g. a script that inserts a subtree and then removes part
+    // of it within the same task). Bail out without touching the DOM or
+    // marking the element editable — and let it rebind cleanly later if the
+    // page reinserts this same node object.
+    if (!el.parentNode) {
+      wiredImageFields.delete(el);
+      return;
+    }
     const key = el.getAttribute('data-edit-img');
     el.classList.add('cmstatic-editable-image');
     // Seed the detached flag from real content, looked up by bindImageField's
@@ -143,11 +166,7 @@
     // WeakMap below, the element to re-append a repaired overlay to later).
     let host;
     if (el.tagName === 'IMG') {
-      const wrapper = document.createElement('div');
-      wrapper.className = 'cmstatic-image-wrapper';
-      el.parentNode.insertBefore(wrapper, el);
-      wrapper.appendChild(el);
-      host = wrapper;
+      host = wrapInImageWrapper(el);
     } else {
       // Non-img elements (background-image via inline style) get the overlay
       // appended as their own child instead of being wrapped, so an existing
@@ -225,37 +244,16 @@
   }
 
   function bindImageField(el) {
-    // <picture>-hosted <img> (responsive art-direction via <source>
-    // candidates) is intentionally left untouched: <img> must stay a direct
-    // child of <picture> for art-direction to keep working, ruling out
-    // wrapping <img> itself, and every way tried to host the overlay
-    // elsewhere broke something on the real reported file: (1)
-    // position:relative + a class set directly on <picture> via JS — a real
-    // element the page's own React runtime manages, so the same re-render
-    // that strips class/contenteditable off [data-edit] text elements also
-    // resets <picture>'s class/style back to React's virtual DOM, silently
-    // wiping it, with no data-edit/data-edit-img attribute on <picture>
-    // itself for the observer's repair path to key off; (2) wrapping the
-    // *whole* <picture> in a synthetic div one level up — survives React,
-    // but breaks this <img>'s own `position: absolute; height: 100%` (sized
-    // to resolve against the page's <section> ancestor): the wrapper has no
-    // intrinsic height of its own, so it collapses to 0x0 and the image
-    // disappears entirely; (3) making <picture> itself position:relative via
-    // a CSS `:has()` selector instead of JS (avoiding the attribute wipe
-    // from attempt 1) — confirmed this ALSO collapses the image to 0x0: it's
-    // <picture> becoming a positioning context AT ALL that breaks this
-    // <img>'s sizing chain, regardless of how that state gets set. There is
-    // no positioning context that can host the overlay here without either
-    // being wiped by React or breaking the image's own layout, so rather
-    // than keep risking a broken image render for an edge case the real
-    // reported bug never asked for, skip the overlay for this element
-    // entirely — the image renders exactly as the page intended, untouched,
-    // it just isn't replaceable from this editor for this specific case
-    // (see the design spec's "Known limitation" section). Checked before the
-    // wiredImageFields guard below so a later rebind never lands in the
-    // "already wired" branch and adds cmstatic-editable-image (a pointer
-    // cursor with no functioning overlay behind it) to an element this skip
-    // deliberately left alone.
+    // <picture>-hosted <img> is intentionally left untouched — don't
+    // re-attempt hosting an overlay here. No positioning context can host it
+    // without either being wiped by the page's own re-render or collapsing
+    // the image: making <picture> a positioning context at all breaks its
+    // sizing chain, regardless of how that state gets set. See the design
+    // spec's "New accepted limitation" section for the full experiment
+    // history. Must stay checked before the wiredImageFields guard below —
+    // otherwise a later rebind could land in the "already wired" branch and
+    // add cmstatic-editable-image (a pointer cursor with no functioning
+    // overlay behind it) to an element this skip deliberately left alone.
     if (el.tagName === 'IMG' && el.parentNode && el.parentNode.tagName === 'PICTURE') {
       return;
     }
@@ -276,15 +274,17 @@
         if (state.detached && el.dataset.cmstaticDetached !== 'true') {
           el.dataset.cmstaticDetached = 'true';
         }
-        // Restore position: relative on the background-image (non-img,
-        // non-picture) case if a page re-render wiped just the inline style
-        // without touching class — el carries data-edit-img itself there
-        // (host === el), so this repair path does run for it, but `style`
-        // isn't in the observer's attributeFilter, so this only catches a
-        // style-only wipe when some other watched attribute also changed in
-        // the same patch and happened to trigger this call anyway.
-        if (state.host === el && window.getComputedStyle(el).position === 'static') {
-          el.style.position = 'relative';
+        // If el is the wrapped-<img> case (host !== el) and the page's own
+        // script re-parented el out of our wrapper (e.g. a framework moving
+        // a DOM node it holds a ref to during a re-render), the wrapper is
+        // now orphaned even though el itself is still connected elsewhere.
+        // Re-wrap el before rebuilding the overlay below, or the rebuilt
+        // overlay would be appended to a still-detached wrapper and every
+        // subsequent watched-attribute mutation would rebuild and discard it
+        // again. The background-image case (host === el) can't hit this: el
+        // is connected if we got this far, and host IS el there.
+        if (state.host !== el && !state.host.isConnected) {
+          state.host = wrapInImageWrapper(el);
         }
         // Re-attach the overlay (upload/detach controls) if the page's own
         // script removed it from the DOM. A fresh overlay is cheap to build
@@ -310,6 +310,10 @@
       const entry = (data && data.content && data.content[key]) || {};
       const alreadyDetached = Object.prototype.hasOwnProperty.call(entry, lang);
       setupImageField(el, alreadyDetached);
+    }).catch((err) => {
+      // Guards against anything thrown inside setupImageField (e.g. a future
+      // DOM-insertion edge case) surfacing as an unhandled promise rejection.
+      console.warn('cmstatic: failed to bind image field', key, err);
     });
   }
 

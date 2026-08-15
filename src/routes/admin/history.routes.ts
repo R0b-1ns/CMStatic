@@ -1,7 +1,7 @@
 // src/routes/admin/history.routes.ts
 import { Router } from 'express';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
-import { listHistory } from '../../services/historyService';
+import { listHistory, parseSnapshotTimestamp } from '../../services/historyService';
 import { rollbackProject } from '../../services/adminProjectService';
 import { getProjectDir, projectExists } from '../../services/projectStore';
 
@@ -21,7 +21,12 @@ export function createHistoryRouter(deps: HistoryRouterDeps): Router {
         throw new HttpError(404, 'PROJECT_NOT_FOUND', `Projet "${slug}" introuvable`);
       }
       const files = await listHistory(getProjectDir(slug, deps.projectsRoot));
-      res.json({ history: files });
+      const history = files.map((filename, index) => ({
+        filename,
+        timestamp: parseSnapshotTimestamp(filename),
+        position: index + 1,
+      }));
+      res.json({ history });
     })
   );
 

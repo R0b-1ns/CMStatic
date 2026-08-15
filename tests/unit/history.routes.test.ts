@@ -8,7 +8,7 @@ import os from 'node:os';
 import { createHistoryRouter } from '../../src/routes/admin/history.routes';
 import { errorHandler } from '../../src/middleware/errorHandler';
 import { writeConfig, writeContent, getProjectDir } from '../../src/services/projectStore';
-import { snapshotContent } from '../../src/services/historyService';
+import { snapshotContent, parseSnapshotTimestamp } from '../../src/services/historyService';
 import type { ProjectConfig } from '../../src/types/project';
 
 vi.mock('../../src/services/netlifyClient', () => ({
@@ -52,14 +52,14 @@ describe('GET /api/admin/projects/:slug/history', () => {
     expect(res.status).toBe(404);
   });
 
-  it('lists snapshots for a known project', async () => {
+  it('lists snapshots for a known project with a parsed timestamp and 1-based position', async () => {
     await writeConfig('le-basilic', baseConfig, projectsRoot);
     const projectDir = getProjectDir('le-basilic', projectsRoot);
-    await snapshotContent(projectDir, { 'hero.title': { fr: 'Ancien' } });
+    const filename = await snapshotContent(projectDir, { 'hero.title': { fr: 'Ancien' } });
 
     const res = await request(buildApp()).get('/api/admin/projects/le-basilic/history');
     expect(res.status).toBe(200);
-    expect(res.body.history).toHaveLength(1);
+    expect(res.body.history).toEqual([{ filename, timestamp: parseSnapshotTimestamp(filename), position: 1 }]);
   });
 });
 

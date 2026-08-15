@@ -143,22 +143,43 @@
     if (el.tagName === 'IMG' && el.parentNode && el.parentNode.tagName === 'PICTURE') {
       // <picture> requires <img> to stay a *direct* child for its
       // art-direction (choosing between <source> candidates) to keep
-      // working, so we can't wrap el in a synthetic div here the way the
-      // plain-<img> branch below does. Wrapping would also swap out
-      // el.parentNode from under the page's own runtime, which may still
-      // hold a reference to this <picture> and later call
-      // parentNode.removeChild(el) against it directly -- with a wrapper
-      // div spliced in between, that throws NotFoundError. Use the same
-      // non-wrapping approach as the non-img branch instead: position the
-      // <picture> itself (if static) and append the overlay as its child,
-      // a sibling of <img> rather than a new ancestor of it. <picture> only
-      // inspects <source>/<img> children when picking an image, so an
-      // extra sibling element doesn't affect art-direction.
-      host = el.parentNode;
-      host.classList.add('cmstatic-image-host');
-      if (window.getComputedStyle(host).position === 'static') {
-        host.style.position = 'relative';
-      }
+      // working, so we can't wrap el itself in a synthetic div the way the
+      // plain-<img> branch below does. Positioning <picture> in place
+      // (rather than wrapping it) was tried first, but <picture> is a real
+      // element the page's own React runtime rendered and still manages: the
+      // same attribute-reconciliation pass that strips class/contenteditable
+      // off [data-edit] text elements also resets <picture>'s class and
+      // inline style back to whatever React's virtual DOM says they should
+      // be, silently wiping the position:relative host and overlay-hover
+      // class this file had set. <picture> carries no data-edit/data-edit-img
+      // attribute of its own, so the observer's attribute-based repair path
+      // never notices or restores that wipe.
+      //
+      // Instead, wrap the *whole* <picture> element in a synthetic div, the
+      // same technique used for plain <img> below, just one level up the
+      // tree. <img> stays a direct child of <picture> throughout (we splice
+      // the wrapper in above <picture>, not between <picture> and <img>), so
+      // art-direction is untouched. The wrapper div itself is never created
+      // or tracked by the page's React runtime, so its
+      // cmstatic-image-wrapper class (position: relative is already defined
+      // for it in inject.css) can never be stripped by a re-render the way
+      // <picture>'s own attributes were.
+      //
+      // Residual risk: <picture>'s parent changes from its original ancestor
+      // (e.g. <section>) to this wrapper. If the page's runtime ever tries to
+      // remove/replace the *entire* <picture> element from its original
+      // parent (not just patch its attributes), that hits the same
+      // NotFoundError class of problem previously identified for wrapping
+      // <img> directly -- just one level higher, and for a coarser-grained,
+      // less frequent operation (swapping out the whole responsive-image
+      // block rather than an ordinary attribute-only re-render). Not
+      // mitigated further here.
+      const picture = el.parentNode;
+      const wrapper = document.createElement('div');
+      wrapper.className = 'cmstatic-image-wrapper';
+      picture.parentNode.insertBefore(wrapper, picture);
+      wrapper.appendChild(picture);
+      host = wrapper;
     } else if (el.tagName === 'IMG') {
       const wrapper = document.createElement('div');
       wrapper.className = 'cmstatic-image-wrapper';
@@ -258,6 +279,16 @@
         // upload overwrite the shared image instead of the per-language one.
         if (state.detached && el.dataset.cmstaticDetached !== 'true') {
           el.dataset.cmstaticDetached = 'true';
+        }
+        // Restore position: relative on the background-image (non-img,
+        // non-picture) case if a page re-render wiped just the inline style
+        // without touching class — el carries data-edit-img itself there
+        // (host === el), so this repair path does run for it, but `style`
+        // isn't in the observer's attributeFilter, so this only catches a
+        // style-only wipe when some other watched attribute also changed in
+        // the same patch and happened to trigger this call anyway.
+        if (state.host === el && window.getComputedStyle(el).position === 'static') {
+          el.style.position = 'relative';
         }
         // Re-attach the overlay (upload/detach controls) if the page's own
         // script removed it from the DOM. A fresh overlay is cheap to build

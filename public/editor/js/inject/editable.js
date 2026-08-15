@@ -125,6 +125,8 @@
   }
 
   function setupImageField(el, alreadyDetached) {
+    // Never called for a <picture>-hosted <img> — bindImageField filters
+    // those out before reaching here. See the comment there for why.
     const key = el.getAttribute('data-edit-img');
     el.classList.add('cmstatic-editable-image');
     // Seed the detached flag from real content, looked up by bindImageField's
@@ -140,47 +142,7 @@
     // `host` is the element the overlay is appended to (and, for the
     // WeakMap below, the element to re-append a repaired overlay to later).
     let host;
-    if (el.tagName === 'IMG' && el.parentNode && el.parentNode.tagName === 'PICTURE') {
-      // <picture> requires <img> to stay a *direct* child for its
-      // art-direction (choosing between <source> candidates) to keep
-      // working, so we can't wrap el itself in a synthetic div the way the
-      // plain-<img> branch below does. Positioning <picture> in place
-      // (rather than wrapping it) was tried first, but <picture> is a real
-      // element the page's own React runtime rendered and still manages: the
-      // same attribute-reconciliation pass that strips class/contenteditable
-      // off [data-edit] text elements also resets <picture>'s class and
-      // inline style back to whatever React's virtual DOM says they should
-      // be, silently wiping the position:relative host and overlay-hover
-      // class this file had set. <picture> carries no data-edit/data-edit-img
-      // attribute of its own, so the observer's attribute-based repair path
-      // never notices or restores that wipe.
-      //
-      // Instead, wrap the *whole* <picture> element in a synthetic div, the
-      // same technique used for plain <img> below, just one level up the
-      // tree. <img> stays a direct child of <picture> throughout (we splice
-      // the wrapper in above <picture>, not between <picture> and <img>), so
-      // art-direction is untouched. The wrapper div itself is never created
-      // or tracked by the page's React runtime, so its
-      // cmstatic-image-wrapper class (position: relative is already defined
-      // for it in inject.css) can never be stripped by a re-render the way
-      // <picture>'s own attributes were.
-      //
-      // Residual risk: <picture>'s parent changes from its original ancestor
-      // (e.g. <section>) to this wrapper. If the page's runtime ever tries to
-      // remove/replace the *entire* <picture> element from its original
-      // parent (not just patch its attributes), that hits the same
-      // NotFoundError class of problem previously identified for wrapping
-      // <img> directly -- just one level higher, and for a coarser-grained,
-      // less frequent operation (swapping out the whole responsive-image
-      // block rather than an ordinary attribute-only re-render). Not
-      // mitigated further here.
-      const picture = el.parentNode;
-      const wrapper = document.createElement('div');
-      wrapper.className = 'cmstatic-image-wrapper';
-      picture.parentNode.insertBefore(wrapper, picture);
-      wrapper.appendChild(picture);
-      host = wrapper;
-    } else if (el.tagName === 'IMG') {
+    if (el.tagName === 'IMG') {
       const wrapper = document.createElement('div');
       wrapper.className = 'cmstatic-image-wrapper';
       el.parentNode.insertBefore(wrapper, el);
@@ -263,6 +225,40 @@
   }
 
   function bindImageField(el) {
+    // <picture>-hosted <img> (responsive art-direction via <source>
+    // candidates) is intentionally left untouched: <img> must stay a direct
+    // child of <picture> for art-direction to keep working, ruling out
+    // wrapping <img> itself, and every way tried to host the overlay
+    // elsewhere broke something on the real reported file: (1)
+    // position:relative + a class set directly on <picture> via JS — a real
+    // element the page's own React runtime manages, so the same re-render
+    // that strips class/contenteditable off [data-edit] text elements also
+    // resets <picture>'s class/style back to React's virtual DOM, silently
+    // wiping it, with no data-edit/data-edit-img attribute on <picture>
+    // itself for the observer's repair path to key off; (2) wrapping the
+    // *whole* <picture> in a synthetic div one level up — survives React,
+    // but breaks this <img>'s own `position: absolute; height: 100%` (sized
+    // to resolve against the page's <section> ancestor): the wrapper has no
+    // intrinsic height of its own, so it collapses to 0x0 and the image
+    // disappears entirely; (3) making <picture> itself position:relative via
+    // a CSS `:has()` selector instead of JS (avoiding the attribute wipe
+    // from attempt 1) — confirmed this ALSO collapses the image to 0x0: it's
+    // <picture> becoming a positioning context AT ALL that breaks this
+    // <img>'s sizing chain, regardless of how that state gets set. There is
+    // no positioning context that can host the overlay here without either
+    // being wiped by React or breaking the image's own layout, so rather
+    // than keep risking a broken image render for an edge case the real
+    // reported bug never asked for, skip the overlay for this element
+    // entirely — the image renders exactly as the page intended, untouched,
+    // it just isn't replaceable from this editor for this specific case
+    // (see the design spec's "Known limitation" section). Checked before the
+    // wiredImageFields guard below so a later rebind never lands in the
+    // "already wired" branch and adds cmstatic-editable-image (a pointer
+    // cursor with no functioning overlay behind it) to an element this skip
+    // deliberately left alone.
+    if (el.tagName === 'IMG' && el.parentNode && el.parentNode.tagName === 'PICTURE') {
+      return;
+    }
     if (wiredImageFields.has(el)) {
       // Setup (sync or still-pending async) already claimed this element.
       // Never re-run setupImageField, which would insert a second

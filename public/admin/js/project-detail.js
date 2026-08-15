@@ -54,6 +54,10 @@ async function loadProject() {
   await loadHistory();
 }
 
+function formatHistoryTimestamp(iso) {
+  return new Date(iso).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
+}
+
 async function loadHistory() {
   const { history } = await AdminApi.listHistory(slug);
   const list = document.getElementById('history-list');
@@ -66,20 +70,23 @@ async function loadHistory() {
   }
   empty.hidden = true;
   list.innerHTML = history
-    .map(
-      (filename) => `
+    .map(({ filename, timestamp, position }) => {
+      const label = `Current -${position} — ${formatHistoryTimestamp(timestamp)}`;
+      return `
     <li>
-      ${AdminApi.escapeHtml(filename)}
-      <button type="button" class="rollback-btn secondary" data-filename="${AdminApi.escapeHtml(filename)}">Restore this version</button>
+      ${AdminApi.escapeHtml(label)}
+      <button type="button" class="rollback-btn secondary" data-filename="${AdminApi.escapeHtml(
+        filename
+      )}" data-label="${AdminApi.escapeHtml(label)}">Restore this version</button>
     </li>
-  `
-    )
+  `;
+    })
     .join('');
 
   list.querySelectorAll('.rollback-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (
-        !window.confirm(`Restore the version from ${btn.dataset.filename}? The current version will be saved first.`)
+        !window.confirm(`Restore the version from ${btn.dataset.label}? The current version will be saved first.`)
       ) {
         return;
       }

@@ -155,14 +155,56 @@
     return contentDataPromise;
   }
 
+  // Elements that already have our input/blur listeners attached, tracked by
+  // object identity rather than by a CSS class or dataset attribute. A page's
+  // own script (e.g. a framework re-render that patches an existing node's
+  // attributes in place) can silently strip `class`/`contenteditable` off an
+  // element without ever removing/re-adding the node itself — no childList
+  // mutation fires for that, so a class-based "already bound" guard would be
+  // fooled into re-running setup and attaching a second set of listeners.
+  // WeakSet membership can't be touched by the page's own script, so it stays
+  // authoritative even after such an attribute wipe.
+  const wiredTextFields = new WeakSet();
+  const wiredImageFields = new WeakSet();
+
+  // Re-applies the marks setupTextField sets on first bind, without touching
+  // listeners. Safe to call repeatedly: each check is a no-op once the mark
+  // is already present, so it can't loop forever even though setting the
+  // attribute/class here itself triggers another (idempotent) attribute
+  // mutation that the observer below will see.
+  function applyTextMarks(el) {
+    if (el.getAttribute('contenteditable') !== 'true') el.setAttribute('contenteditable', 'true');
+    if (!el.classList.contains('cmstatic-editable')) el.classList.add('cmstatic-editable');
+  }
+
   function bindTextField(el) {
-    if (el.classList.contains('cmstatic-editable')) return;
+    if (wiredTextFields.has(el)) {
+      // Listeners are already attached — this call is either a redundant
+      // childList rebind or a restore triggered by an attribute mutation.
+      // Only restore the visual/functional marks; re-running setupTextField
+      // would attach a second input/blur listener pair, causing
+      // saveTextNow to fire twice on blur.
+      applyTextMarks(el);
+      return;
+    }
+    wiredTextFields.add(el);
     setupTextField(el);
   }
 
   function bindImageField(el) {
-    if (el.classList.contains('cmstatic-editable-image') || el.dataset.cmstaticBinding === 'true') return;
-    el.dataset.cmstaticBinding = 'true';
+    if (wiredImageFields.has(el)) {
+      // Setup (sync or still-pending async) already claimed this element.
+      // Only restore the class if the page's own script stripped it —
+      // never re-run setupImageField, which would insert a second wrapper
+      // and overlay.
+      if (!el.classList.contains('cmstatic-editable-image')) el.classList.add('cmstatic-editable-image');
+      return;
+    }
+    // Marked synchronously, before the async fetch below resolves, so a
+    // second bindImageField call on the same element (e.g. from an
+    // overlapping mutation batch) is caught by the check above instead of
+    // racing to run setupImageField twice.
+    wiredImageFields.add(el);
     const key = el.getAttribute('data-edit-img');
     fetchContentData().then((data) => {
       const entry = (data && data.content && data.content[key]) || {};
@@ -191,10 +233,29 @@
     bindTree(document.body);
     const observer = new MutationObserver((mutations) => {
       mutations.forEach((mutation) => {
-        mutation.addedNodes.forEach(bindTree);
+        if (mutation.type === 'childList') {
+          mutation.addedNodes.forEach(bindTree);
+        } else if (mutation.type === 'attributes') {
+          // The page's own script patched an existing node's attributes in
+          // place (e.g. a framework re-render resetting `class` to match its
+          // own virtual DOM) rather than replacing the node. bindElement
+          // routes back through bindTextField/bindImageField, whose
+          // wiredTextFields/wiredImageFields checks above turn this into a
+          // no-listener-reattached mark restore for anything we already
+          // wired, and a harmless no-op for anything we didn't.
+          bindElement(mutation.target);
+        }
       });
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      // Scoped to just the two attributes our own binding depends on, so
+      // this doesn't fire on unrelated attribute churn (e.g. inline `style`
+      // changes from the page's own scroll/hover animations).
+      attributeFilter: ['contenteditable', 'class'],
+    });
   }
 
   init();

@@ -20,6 +20,17 @@ function timestampFilename(date = new Date()): string {
   return `${iso}-${suffix}.json`;
 }
 
+export function parseSnapshotTimestamp(filename: string): string {
+  const match = filename.match(
+    /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-[0-9a-f]{4}\.json$/
+  );
+  if (!match) {
+    throw new Error(`Cannot parse timestamp from snapshot filename: ${filename}`);
+  }
+  const [, date, h, m, s, ms] = match;
+  return `${date}T${h}:${m}:${s}.${ms}Z`;
+}
+
 /**
  * Throws unless `filename` is a single safe path segment matching the
  * snapshot filename shape produced by timestampFilename(). Guards against

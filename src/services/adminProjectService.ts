@@ -11,6 +11,7 @@ import { upsertProjectSummary, removeProjectSummary } from './projectRegistry';
 import { generateSite } from './siteGenerator';
 import { zipDirectory } from './zipService';
 import { createSite, deploySite } from './netlifyClient';
+import { buildAndDeploySite } from './siteDeployService';
 import { snapshotContent, readHistorySnapshot } from './historyService';
 import type { ProjectConfig } from '../types/project';
 import { HttpError } from '../middleware/errorHandler';
@@ -237,6 +238,11 @@ export async function rollbackProject(
   netlifyApiToken: string
 ): Promise<ProjectConfig> {
   const config = await readConfig(slug, projectsRoot);
+
+  if (!config.netlify) {
+    throw new HttpError(409, 'NO_NETLIFY_SITE', `Le projet "${slug}" n'a pas encore de site Netlify associé`);
+  }
+
   const projectDir = getProjectDir(slug, projectsRoot);
   const sourceDir = path.join(projectDir, 'source');
 
@@ -247,20 +253,16 @@ export async function rollbackProject(
   await writeContent(slug, restoredContent, projectsRoot);
 
   const distDir = path.join(projectDir, 'dist');
-  await generateSite({
+  await buildAndDeploySite({
+    projectDir,
     sourceDir,
-    outDir: distDir,
+    distDir,
     content: restoredContent,
     languages: config.languages,
     defaultLanguage: config.defaultLanguage,
+    siteId: config.netlify.siteId,
+    netlifyApiToken,
   });
-
-  if (!config.netlify) {
-    throw new HttpError(409, 'NO_NETLIFY_SITE', `Le projet "${slug}" n'a pas encore de site Netlify associé`);
-  }
-
-  const zipBuffer = await zipDirectory(distDir);
-  await deploySite(config.netlify.siteId, zipBuffer, netlifyApiToken);
 
   const updatedConfig: ProjectConfig = { ...config, lastPublishedAt: new Date().toISOString() };
   await writeConfig(slug, updatedConfig, projectsRoot);

@@ -92,6 +92,45 @@ revert risk will be checked empirically against the real file after
 implementation, and escalated only if it's actually observed to be
 disruptive in practice.
 
+## Post-implementation update
+
+Empirical verification against the real `Portfolio.dc.html` (via a
+hand-built project fixture, since the isolated implementation worktree had
+no real Netlify/admin credentials) found the `childList`-only observer
+described above insufficient: the page's React runtime strips
+`class`/`contenteditable` off already-bound `[data-edit]` elements via an
+**attribute-level** mutation (in-place patching on a `componentDidMount`-
+triggered re-render), which a `childList`-only observer never sees. The
+shipped fix extends the observer with `attributes: true` (filtered to
+`contenteditable`, `class`, `data-cmstatic-detached`) and tracks "already has
+listeners attached" via a `WeakSet` (keyed by element identity, immune to
+the page stripping a CSS class) so a repair pass restores the marks without
+re-attaching duplicate listeners. Re-verified end to end in a real browser:
+128/128 text fields bind and stay bound, typed edits persist through the
+save debounce and a full page reload, no reversion observed — the "known
+limitation" above (edits reverting on an unrelated re-render) did not
+materialize in practice once the attribute-wipe was closed.
+
+**New accepted limitation — `<picture>`-hosted images are not editable.**
+The real file's `hero.image` field is an `<img>` inside a `<picture>` (used
+for responsive art-direction via `<source>`). Three approaches to hosting
+the edit overlay for this case were tried and each broke something on the
+real file: JS-set `position: relative` + a class directly on `<picture>`
+gets wiped by the same React re-render (no `data-edit`/`data-edit-img`
+attribute on `<picture>` itself for the repair path to key off); wrapping
+the whole `<picture>` in a synthetic div survives the wipe but collapses the
+image to 0×0 (its own `position: absolute; height: 100%` loses the sizing
+ancestor it was written against); driving the position via a CSS `:has()`
+selector instead of JS avoids the wipe but collapses the image the same
+way, since `<picture>` becoming a positioning context *at all* is what
+breaks its layout, independent of how that state is set. There is no
+positioning context that can host the overlay without either being wiped or
+breaking the image. Shipped behavior: `<picture>`-hosted images are left
+completely untouched (render exactly as the page intended) and simply
+aren't replaceable from the editor. This is a narrower, correctness-safe
+fallback, not a fix — revisit only if a real project needs to replace a
+`<picture>`-hosted image from the editor.
+
 ## Testing / verification
 
 No existing automated test coverage exists for the browser-injected scripts

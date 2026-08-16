@@ -8,7 +8,7 @@ import os from 'node:os';
 import { createHistoryRouter } from '../../src/routes/admin/history.routes';
 import { errorHandler } from '../../src/middleware/errorHandler';
 import { writeConfig, writeContent, getProjectDir } from '../../src/services/projectStore';
-import { snapshotContent } from '../../src/services/historyService';
+import { snapshotContent, parseSnapshotTimestamp } from '../../src/services/historyService';
 import type { ProjectConfig } from '../../src/types/project';
 
 vi.mock('../../src/services/netlifyClient', () => ({
@@ -52,14 +52,47 @@ describe('GET /api/admin/projects/:slug/history', () => {
     expect(res.status).toBe(404);
   });
 
-  it('lists snapshots for a known project', async () => {
+  it('lists snapshots for a known project with a parsed timestamp and 1-based position', async () => {
     await writeConfig('le-basilic', baseConfig, projectsRoot);
     const projectDir = getProjectDir('le-basilic', projectsRoot);
-    await snapshotContent(projectDir, { 'hero.title': { fr: 'Ancien' } });
+    const filename = await snapshotContent(projectDir, { 'hero.title': { fr: 'Ancien' } });
 
     const res = await request(buildApp()).get('/api/admin/projects/le-basilic/history');
     expect(res.status).toBe(200);
-    expect(res.body.history).toHaveLength(1);
+    expect(res.body.history).toEqual([{ filename, timestamp: parseSnapshotTimestamp(filename), position: 1 }]);
+  });
+
+  it('orders multiple snapshots newest-first with sequential 1-based positions', async () => {
+    await writeConfig('le-basilic', baseConfig, projectsRoot);
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    const historyDir = path.join(projectDir, 'history');
+    await fs.mkdir(historyDir, { recursive: true });
+    // Write distinct, explicit timestamps directly rather than calling
+    // snapshotContent() twice back-to-back, which can collide on the same
+    // millisecond and make ordering depend on the random filename suffix
+    // instead of the timestamp.
+    const olderFilename = '2026-01-01T00-00-00-000Z-aaaa.json';
+    const newerFilename = '2026-06-15T12-30-00-000Z-bbbb.json';
+    await fs.writeFile(path.join(historyDir, olderFilename), JSON.stringify({ 'hero.title': { fr: 'Ancien' } }), 'utf-8');
+    await fs.writeFile(path.join(historyDir, newerFilename), JSON.stringify({ 'hero.title': { fr: 'Plus récent' } }), 'utf-8');
+
+    const res = await request(buildApp()).get('/api/admin/projects/le-basilic/history');
+    expect(res.status).toBe(200);
+    expect(res.body.history).toEqual([
+      { filename: newerFilename, timestamp: parseSnapshotTimestamp(newerFilename), position: 1 },
+      { filename: olderFilename, timestamp: parseSnapshotTimestamp(olderFilename), position: 2 },
+    ]);
+  });
+
+  it('skips a malformed history filename instead of failing the whole list', async () => {
+    await writeConfig('le-basilic', baseConfig, projectsRoot);
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    const filename = await snapshotContent(projectDir, { 'hero.title': { fr: 'Ancien' } });
+    await fs.writeFile(path.join(projectDir, 'history', 'not-a-snapshot.json'), '{}', 'utf-8');
+
+    const res = await request(buildApp()).get('/api/admin/projects/le-basilic/history');
+    expect(res.status).toBe(200);
+    expect(res.body.history).toEqual([{ filename, timestamp: parseSnapshotTimestamp(filename), position: 1 }]);
   });
 });
 

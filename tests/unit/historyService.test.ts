@@ -8,6 +8,7 @@ import {
   listHistory,
   rotateHistory,
   readHistorySnapshot,
+  parseSnapshotTimestamp,
 } from '../../src/services/historyService';
 
 let projectDir: string;
@@ -107,5 +108,15 @@ describe('readHistorySnapshot', () => {
 
   it('throws for a filename that attempts path traversal', async () => {
     await expect(readHistorySnapshot(projectDir, '../../etc/passwd')).rejects.toThrow();
+  });
+});
+
+describe('parseSnapshotTimestamp', () => {
+  it('reconstructs the ISO timestamp from a snapshot filename', () => {
+    expect(parseSnapshotTimestamp('2026-01-01T00-00-00-000Z-aa12.json')).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('throws for a filename that does not match the expected shape', () => {
+    expect(() => parseSnapshotTimestamp('not-a-snapshot.json')).toThrow(/Cannot parse timestamp/);
   });
 });

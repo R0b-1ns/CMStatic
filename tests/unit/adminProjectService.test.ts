@@ -13,7 +13,7 @@ import {
 } from '../../src/services/adminProjectService';
 import { readConfig, readContent, writeConfig, writeContent, getProjectDir, projectExists } from '../../src/services/projectStore';
 import { readRegistry, upsertProjectSummary } from '../../src/services/projectRegistry';
-import { snapshotContent } from '../../src/services/historyService';
+import { snapshotContent, listHistory } from '../../src/services/historyService';
 import { HttpError } from '../../src/middleware/errorHandler';
 import type { ProjectConfig } from '../../src/types/project';
 
@@ -390,6 +390,40 @@ describe('exportProject', () => {
     expect(indexHtml).toContain('Bienvenue');
     expect(indexHtml).not.toContain('data-edit');
   });
+
+  it('copies client-uploaded assets into the exported zip so /assets/... URLs resolve', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: null,
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent(
+      'le-basilic',
+      { 'hero.image': { shared: '/assets/shared/hero-image-123-abcdef.png' } },
+      projectsRoot
+    );
+
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    const sourceDir = path.join(projectDir, 'source');
+    await fs.mkdir(sourceDir, { recursive: true });
+    await fs.writeFile(path.join(sourceDir, 'index.html'), '<img data-edit-img="hero.image" src="x.png">', 'utf-8');
+    // Mirrors exactly what the images route leaves behind on disk.
+    const uploadedDir = path.join(projectDir, 'assets', 'shared');
+    await fs.mkdir(uploadedDir, { recursive: true });
+    await fs.writeFile(path.join(uploadedDir, 'hero-image-123-abcdef.png'), Buffer.from('fake-png-bytes'));
+
+    const zipBuffer = await exportProject('le-basilic', projectsRoot);
+    const zip = new AdmZip(zipBuffer);
+
+    expect(zip.getEntries().some((e) => e.entryName === 'assets/shared/hero-image-123-abcdef.png')).toBe(true);
+    expect(zip.readAsText('index.html')).toContain('src="/assets/shared/hero-image-123-abcdef.png"');
+  });
 });
 
 describe('rollbackProject', () => {
@@ -438,7 +472,57 @@ describe('rollbackProject', () => {
     expect(updated.lastPublishedAt).not.toBeNull();
   });
 
-  it('throws when the project has no associated Netlify site', async () => {
+  it('copies client-uploaded assets into dist/assets after rollback, so restored image references resolve', async () => {
+    const config: ProjectConfig = {
+      name: 'Le Basilic',
+      slug: 'le-basilic',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      languages: ['fr'],
+      defaultLanguage: 'fr',
+      authorizedEmails: [],
+      netlify: { siteId: 'site-1', siteName: 'le-basilic', url: 'https://le-basilic.netlify.app' },
+      lastPublishedAt: null,
+    };
+    await writeConfig('le-basilic', config, projectsRoot);
+    await writeContent(
+      'le-basilic',
+      { 'hero.image': { shared: '/assets/shared/new-image-999-zzzzzz.png' } },
+      projectsRoot
+    );
+
+    const projectDir = getProjectDir('le-basilic', projectsRoot);
+    const sourceDir = path.join(projectDir, 'source');
+    await fs.mkdir(sourceDir, { recursive: true });
+    await fs.writeFile(path.join(sourceDir, 'index.html'), '<img data-edit-img="hero.image" src="x.png">', 'utf-8');
+
+    // Mirrors what the images upload route leaves on disk: uploads are never
+    // deleted, so both the old and the newer image file still exist when
+    // rollback restores the old content.json reference.
+    const uploadedDir = path.join(projectDir, 'assets', 'shared');
+    await fs.mkdir(uploadedDir, { recursive: true });
+    await fs.writeFile(path.join(uploadedDir, 'old-image-111-aaaaaa.png'), Buffer.from('old-png-bytes'));
+    await fs.writeFile(path.join(uploadedDir, 'new-image-999-zzzzzz.png'), Buffer.from('new-png-bytes'));
+
+    const snapshotFilename = await snapshotContent(projectDir, {
+      'hero.image': { shared: '/assets/shared/old-image-111-aaaaaa.png' },
+    });
+
+    vi.mocked(deploySite).mockResolvedValue({
+      deployId: 'deploy-1',
+      state: 'uploading',
+      deployUrl: 'https://x.netlify.app',
+    });
+
+    await rollbackProject('le-basilic', snapshotFilename, projectsRoot, 'fake-token');
+
+    const copied = path.join(projectDir, 'dist', 'assets', 'shared', 'old-image-111-aaaaaa.png');
+    await expect(fs.access(copied)).resolves.toBeUndefined();
+
+    const distHtml = await fs.readFile(path.join(projectDir, 'dist', 'index.html'), 'utf-8');
+    expect(distHtml).toContain('src="/assets/shared/old-image-111-aaaaaa.png"');
+  });
+
+  it('throws when the project has no associated Netlify site, before touching content or history', async () => {
     const config: ProjectConfig = {
       name: 'Le Basilic',
       slug: 'le-basilic',
@@ -458,5 +542,8 @@ describe('rollbackProject', () => {
     await expect(rollbackProject('le-basilic', snapshotFilename, projectsRoot, 'fake-token')).rejects.toThrow(
       /site Netlify/
     );
+
+    expect(await readContent('le-basilic', projectsRoot)).toEqual({ 'hero.title': { fr: 'Texte' } });
+    expect(await listHistory(projectDir)).toHaveLength(1);
   });
 });

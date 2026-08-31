@@ -68,6 +68,11 @@ describe('createApp', () => {
     expect(res.status).toBe(401);
   });
 
+  it('rejects an unauthenticated request to the extract route', async () => {
+    const res = await request(buildApp()).post('/api/admin/projects/deadbeefdeadbeefdeadbeefdeadbeef/extract');
+    expect(res.status).toBe(401);
+  });
+
   it('allows access to the protected route after logging in', async () => {
     const app = buildApp();
     const loginRes = await request(app).post('/api/admin/login').send({ password: 'correct horse battery staple' });

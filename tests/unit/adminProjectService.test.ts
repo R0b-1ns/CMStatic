@@ -10,6 +10,9 @@ import {
   deleteProject,
   exportProject,
   rollbackProject,
+  walkHtmlFiles,
+  assertSafeStagingId,
+  rescanStagingDir,
 } from '../../src/services/adminProjectService';
 import { readConfig, readContent, writeConfig, writeContent, getProjectDir, projectExists } from '../../src/services/projectStore';
 import { readRegistry, upsertProjectSummary } from '../../src/services/projectRegistry';
@@ -67,6 +70,57 @@ describe('scanUploadedZip', () => {
 
     const remaining = await fs.readdir(stagingRoot);
     expect(remaining).toEqual([]);
+  });
+});
+
+describe('walkHtmlFiles', () => {
+  it('returns relative paths of every .html file, recursing into subdirectories', async () => {
+    await fs.mkdir(path.join(stagingRoot, 'sub'), { recursive: true });
+    await fs.writeFile(path.join(stagingRoot, 'index.html'), '<h1></h1>', 'utf-8');
+    await fs.writeFile(path.join(stagingRoot, 'sub', 'about.html'), '<p></p>', 'utf-8');
+    await fs.writeFile(path.join(stagingRoot, 'styles.css'), 'body {}', 'utf-8');
+
+    const files = await walkHtmlFiles(stagingRoot);
+
+    expect(files.sort()).toEqual(['index.html', path.join('sub', 'about.html')].sort());
+  });
+});
+
+describe('assertSafeStagingId', () => {
+  it('does not throw for a valid 32-hex-char id', () => {
+    expect(() => assertSafeStagingId(randomBytes(16).toString('hex'))).not.toThrow();
+  });
+
+  it('throws HttpError for a path-traversal attempt', () => {
+    let caught: unknown;
+    try {
+      assertSafeStagingId('../../../etc');
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(HttpError);
+  });
+});
+
+describe('rescanStagingDir', () => {
+  it('merges keys across every HTML file in the staging dir', async () => {
+    await fs.writeFile(
+      path.join(stagingRoot, 'index.html'),
+      '<h1 data-edit="hero.title">Bienvenue</h1>',
+      'utf-8'
+    );
+    await fs.mkdir(path.join(stagingRoot, 'sub'), { recursive: true });
+    await fs.writeFile(
+      path.join(stagingRoot, 'sub', 'about.html'),
+      '<p data-edit="about.text">Qui sommes-nous</p>',
+      'utf-8'
+    );
+
+    const result = await rescanStagingDir(stagingRoot, 'fr');
+
+    expect(result.textKeys.sort()).toEqual(['about.text', 'hero.title']);
+    expect(result.content['hero.title']).toEqual({ fr: 'Bienvenue' });
+    expect(result.content['about.text']).toEqual({ fr: 'Qui sommes-nous' });
   });
 });
 

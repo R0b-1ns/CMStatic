@@ -22,7 +22,7 @@ import { HttpError } from '../middleware/errorHandler';
  * path traversal (e.g. "../../../etc") before it's joined into a filesystem
  * path and copied/deleted.
  */
-function assertSafeStagingId(stagingId: string): void {
+export function assertSafeStagingId(stagingId: string): void {
   if (!/^[0-9a-f]{32}$/.test(stagingId)) {
     throw new HttpError(400, 'INVALID_STAGING_ID', 'Identifiant de zone de préparation invalide');
   }
@@ -35,7 +35,7 @@ export interface ScanUploadResult {
   imageKeys: string[];
 }
 
-async function walkHtmlFiles(dir: string, base = dir): Promise<string[]> {
+export async function walkHtmlFiles(dir: string, base = dir): Promise<string[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   const files: string[] = [];
   for (const entry of entries) {
@@ -72,24 +72,14 @@ async function ensureIndexHtml(stagingDir: string, htmlFiles: string[]): Promise
   return htmlFiles.map((f) => (f === chosen ? renamedFile : f));
 }
 
-export async function scanUploadedZip(
-  zipBuffer: Buffer,
-  defaultLanguage: string,
-  stagingRoot: string
-): Promise<ScanUploadResult> {
-  const stagingId = randomBytes(16).toString('hex');
-  const stagingDir = path.join(stagingRoot, stagingId);
+export interface StagingScanResult {
+  content: ContentMap;
+  textKeys: string[];
+  imageKeys: string[];
+}
 
-  try {
-    const zip = new AdmZip(zipBuffer);
-    await fs.mkdir(stagingDir, { recursive: true });
-    zip.extractAllTo(stagingDir, true);
-  } catch (err) {
-    await fs.rm(stagingDir, { recursive: true, force: true });
-    throw new HttpError(400, 'INVALID_ZIP', `Fichier zip invalide : ${(err as Error).message}`);
-  }
-
-  const htmlFiles = await ensureIndexHtml(stagingDir, await walkHtmlFiles(stagingDir));
+export async function rescanStagingDir(stagingDir: string, defaultLanguage: string): Promise<StagingScanResult> {
+  const htmlFiles = await walkHtmlFiles(stagingDir);
   const content: ContentMap = {};
   const textKeys: string[] = [];
   const imageKeys: string[] = [];
@@ -107,7 +97,30 @@ export async function scanUploadedZip(
     }
   }
 
-  return { stagingId, content, textKeys, imageKeys };
+  return { content, textKeys, imageKeys };
+}
+
+export async function scanUploadedZip(
+  zipBuffer: Buffer,
+  defaultLanguage: string,
+  stagingRoot: string
+): Promise<ScanUploadResult> {
+  const stagingId = randomBytes(16).toString('hex');
+  const stagingDir = path.join(stagingRoot, stagingId);
+
+  try {
+    const zip = new AdmZip(zipBuffer);
+    await fs.mkdir(stagingDir, { recursive: true });
+    zip.extractAllTo(stagingDir, true);
+  } catch (err) {
+    await fs.rm(stagingDir, { recursive: true, force: true });
+    throw new HttpError(400, 'INVALID_ZIP', `Fichier zip invalide : ${(err as Error).message}`);
+  }
+
+  await ensureIndexHtml(stagingDir, await walkHtmlFiles(stagingDir));
+  const scanResult = await rescanStagingDir(stagingDir, defaultLanguage);
+
+  return { stagingId, ...scanResult };
 }
 
 export interface CreateProjectParams {

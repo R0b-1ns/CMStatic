@@ -78,6 +78,7 @@ async function extractOneFile(stagingDir: string, relFile: string, apiKey: strin
   try {
     rawResponse = await extractTags(original, EXTRACTION_SYSTEM_PROMPT, apiKey);
   } catch (err) {
+    console.error(`AI extraction failed for ${relFile}:`, err);
     return { file: relFile, status: 'error', error: describeApiError(err) };
   }
 

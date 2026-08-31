@@ -6,6 +6,7 @@ export interface AppEnv {
   resendFromEmail: string;
   publicBaseUrl: string;
   secureCookies: boolean;
+  anthropicApiKey: string;
   port: number;
 }
 
@@ -43,6 +44,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     // .env sets this to 'true' explicitly, since that's the only context where a
     // reverse proxy is guaranteed to be terminating real HTTPS in front of the app.
     secureCookies: source.SECURE_COOKIES === 'true',
+    // Optional: not in REQUIRED_VARS. Absent means the "Extract with AI"
+    // admin feature is disabled (503 at request time), not a boot failure.
+    anthropicApiKey: source.ANTHROPIC_API_KEY ?? '',
     port,
   };
 }

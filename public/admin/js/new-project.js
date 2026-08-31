@@ -58,6 +58,44 @@ function renderDetected() {
     .join('');
 }
 
+document.getElementById('extract-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('extract-btn');
+  const statusEl = document.getElementById('extract-status');
+  const errorEl = document.getElementById('extract-error');
+  errorEl.hidden = true;
+  statusEl.hidden = true;
+  btn.disabled = true;
+  const originalText = btn.textContent;
+  btn.textContent = 'Extracting…';
+
+  try {
+    const result = await AdminApi.extractWithAi(scanResult.stagingId, defaultLanguage);
+    scanResult = {
+      ...scanResult,
+      content: result.content,
+      textKeys: result.textKeys,
+      imageKeys: result.imageKeys,
+    };
+    renderDetected();
+
+    const failed = result.files.filter((f) => f.status === 'error');
+    const ok = result.files.length - failed.length;
+    statusEl.textContent =
+      failed.length === 0
+        ? `${ok}/${result.files.length} page(s) extracted successfully.`
+        : `${ok}/${result.files.length} page(s) extracted. Failed: ${failed
+            .map((f) => `${f.file} (${f.error})`)
+            .join(', ')}`;
+    statusEl.hidden = false;
+  } catch (err) {
+    errorEl.textContent = err.message;
+    errorEl.hidden = false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+});
+
 document.getElementById('config-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const errorEl = document.getElementById('create-error');

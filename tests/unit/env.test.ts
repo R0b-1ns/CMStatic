@@ -21,6 +21,7 @@ describe('loadEnv', () => {
       resendFromEmail: 'no-reply@example.com',
       publicBaseUrl: 'http://localhost:3000',
       secureCookies: false,
+      anthropicApiKey: '',
       port: 4000,
     });
   });
@@ -62,5 +63,13 @@ describe('loadEnv', () => {
 
   it('throws when PORT is not a valid number', () => {
     expect(() => loadEnv({ ...validEnv, PORT: 'not-a-number' })).toThrow(/PORT/);
+  });
+
+  it('defaults anthropicApiKey to an empty string when ANTHROPIC_API_KEY is not set', () => {
+    expect(loadEnv(validEnv).anthropicApiKey).toBe('');
+  });
+
+  it('reads ANTHROPIC_API_KEY when present, without requiring it', () => {
+    expect(loadEnv({ ...validEnv, ANTHROPIC_API_KEY: 'sk-ant-test' }).anthropicApiKey).toBe('sk-ant-test');
   });
 });

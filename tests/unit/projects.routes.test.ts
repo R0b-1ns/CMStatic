@@ -19,6 +19,11 @@ vi.mock('../../src/services/netlifyClient', () => ({
 }));
 import { createSite, deploySite } from '../../src/services/netlifyClient';
 
+vi.mock('../../src/services/anthropicClient', () => ({
+  extractTags: vi.fn(),
+}));
+import { extractTags } from '../../src/services/anthropicClient';
+
 let projectsRoot: string;
 let registryPath: string;
 let stagingRoot: string;
@@ -38,13 +43,14 @@ beforeEach(async () => {
     state: 'uploading',
     deployUrl: 'https://le-basilic.netlify.app',
   });
+  vi.mocked(extractTags).mockReset();
 });
 
 afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
-function buildApp() {
+function buildApp(anthropicApiKey = 'fake-anthropic-key') {
   const app = express();
   app.use(express.json());
   app.use(
@@ -56,6 +62,7 @@ function buildApp() {
       netlifyApiToken: 'fake-token',
       sessionSecret: 'test-secret',
       secureCookies: false,
+      anthropicApiKey,
     })
   );
   app.use(errorHandler);
@@ -87,6 +94,71 @@ describe('POST /api/admin/projects/scan', () => {
 
   it('rejects a request with no file', async () => {
     const res = await request(buildApp()).post('/api/admin/projects/scan').field('defaultLanguage', 'fr');
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('POST /api/admin/projects/:stagingId/extract', () => {
+  it('tags the staged HTML, overwrites it, and returns the re-scanned keys plus a per-file report', async () => {
+    const zip = new AdmZip();
+    zip.addFile('index.html', Buffer.from('<h1>Bienvenue</h1>'));
+    const scanRes = await request(buildApp())
+      .post('/api/admin/projects/scan')
+      .field('defaultLanguage', 'fr')
+      .attach('site', zip.toBuffer(), 'site.zip');
+
+    vi.mocked(extractTags).mockResolvedValue('<h1 data-edit="hero.title">Bienvenue</h1>');
+
+    const res = await request(buildApp())
+      .post(`/api/admin/projects/${scanRes.body.stagingId}/extract`)
+      .send({ defaultLanguage: 'fr' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.content['hero.title']).toEqual({ fr: 'Bienvenue' });
+    expect(res.body.files).toEqual([{ file: 'index.html', status: 'ok' }]);
+  });
+
+  it('returns a per-file error and keeps the original content when the AI response changes the text', async () => {
+    const zip = new AdmZip();
+    zip.addFile('index.html', Buffer.from('<h1>Bienvenue</h1>'));
+    const scanRes = await request(buildApp())
+      .post('/api/admin/projects/scan')
+      .field('defaultLanguage', 'fr')
+      .attach('site', zip.toBuffer(), 'site.zip');
+
+    vi.mocked(extractTags).mockResolvedValue('<h1 data-edit="hero.title">Welcome</h1>');
+
+    const res = await request(buildApp())
+      .post(`/api/admin/projects/${scanRes.body.stagingId}/extract`)
+      .send({ defaultLanguage: 'fr' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.files[0].status).toBe('error');
+    expect(res.body.textKeys).toEqual([]); // original untagged file, so still nothing detected
+  });
+
+  it('returns 503 when ANTHROPIC_API_KEY is not configured', async () => {
+    const zip = new AdmZip();
+    zip.addFile('index.html', Buffer.from('<h1>Bienvenue</h1>'));
+    const scanRes = await request(buildApp())
+      .post('/api/admin/projects/scan')
+      .field('defaultLanguage', 'fr')
+      .attach('site', zip.toBuffer(), 'site.zip');
+
+    const res = await request(buildApp('')) // empty apiKey = not configured
+      .post(`/api/admin/projects/${scanRes.body.stagingId}/extract`)
+      .send({ defaultLanguage: 'fr' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('AI_NOT_CONFIGURED');
+    expect(vi.mocked(extractTags)).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid stagingId', async () => {
+    const res = await request(buildApp())
+      .post('/api/admin/projects/not-a-valid-hex-id/extract')
+      .send({ defaultLanguage: 'fr' });
+
     expect(res.status).toBe(400);
   });
 });

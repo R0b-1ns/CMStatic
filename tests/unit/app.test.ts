@@ -52,6 +52,7 @@ function buildApp() {
     resendApiKey: 'fake-resend-key',
     resendFromEmail: 'no-reply@example.com',
     publicBaseUrl: 'http://localhost:3000',
+    anthropicApiKey: 'fake-anthropic-key',
   });
 }
 
@@ -64,6 +65,11 @@ async function loginAndGetCookie(app: ReturnType<typeof buildApp>): Promise<stri
 describe('createApp', () => {
   it('rejects an unauthenticated request to a protected admin route', async () => {
     const res = await request(buildApp()).get('/api/admin/projects');
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects an unauthenticated request to the extract route', async () => {
+    const res = await request(buildApp()).post('/api/admin/projects/deadbeefdeadbeefdeadbeefdeadbeef/extract');
     expect(res.status).toBe(401);
   });
 

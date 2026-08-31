@@ -17,6 +17,7 @@ const app = createApp({
   resendApiKey: env.resendApiKey,
   resendFromEmail: env.resendFromEmail,
   publicBaseUrl: env.publicBaseUrl,
+  anthropicApiKey: env.anthropicApiKey,
 });
 
 app.listen(env.port, () => {

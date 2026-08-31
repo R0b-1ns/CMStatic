@@ -27,6 +27,7 @@ export interface AppConfig {
   resendApiKey: string;
   resendFromEmail: string;
   publicBaseUrl: string;
+  anthropicApiKey: string;
 }
 
 export function createApp(config: AppConfig): Express {
@@ -50,6 +51,7 @@ export function createApp(config: AppConfig): Express {
     netlifyApiToken: config.netlifyApiToken,
     sessionSecret: config.sessionSecret,
     secureCookies: config.secureCookies,
+    anthropicApiKey: config.anthropicApiKey,
   };
 
   app.use('/api/admin/projects', adminAuth, createProjectsRouter(projectsDeps));

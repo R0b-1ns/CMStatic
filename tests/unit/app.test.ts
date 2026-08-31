@@ -52,6 +52,7 @@ function buildApp() {
     resendApiKey: 'fake-resend-key',
     resendFromEmail: 'no-reply@example.com',
     publicBaseUrl: 'http://localhost:3000',
+    anthropicApiKey: 'fake-anthropic-key',
   });
 }
 

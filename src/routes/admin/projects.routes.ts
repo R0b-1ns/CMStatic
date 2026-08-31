@@ -1,9 +1,18 @@
 // src/routes/admin/projects.routes.ts
 import { Router } from 'express';
 import multer from 'multer';
+import path from 'node:path';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
 import { readRegistry } from '../../services/projectRegistry';
-import { scanUploadedZip, createProject, deleteProject } from '../../services/adminProjectService';
+import {
+  scanUploadedZip,
+  createProject,
+  deleteProject,
+  walkHtmlFiles,
+  assertSafeStagingId,
+  rescanStagingDir,
+} from '../../services/adminProjectService';
+import { extractTagsInStaging } from '../../services/aiTagService';
 import { publishProject } from '../../services/publishService';
 import { readConfig, readContent, writeConfig, projectExists } from '../../services/projectStore';
 import type { ContentMap, ProjectConfig } from '../../types/project';
@@ -18,6 +27,7 @@ export interface ProjectsRouterDeps {
   netlifyApiToken: string;
   sessionSecret: string;
   secureCookies: boolean;
+  anthropicApiKey: string;
 }
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
@@ -43,6 +53,29 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): Router {
       const defaultLanguage = (req.body.defaultLanguage as string) || 'fr';
       const result = await scanUploadedZip(req.file.buffer, defaultLanguage, deps.stagingRoot);
       res.json(result);
+    })
+  );
+
+  router.post(
+    '/:stagingId/extract',
+    asyncHandler(async (req, res) => {
+      const { stagingId } = req.params;
+      assertSafeStagingId(stagingId);
+      if (!deps.anthropicApiKey) {
+        throw new HttpError(
+          503,
+          'AI_NOT_CONFIGURED',
+          "Extraction IA non configurée (ANTHROPIC_API_KEY manquante)"
+        );
+      }
+      const defaultLanguage = (req.body.defaultLanguage as string) || 'fr';
+      const stagingDir = path.join(deps.stagingRoot, stagingId);
+
+      const htmlFiles = await walkHtmlFiles(stagingDir);
+      const extraction = await extractTagsInStaging(stagingDir, htmlFiles, deps.anthropicApiKey);
+      const scanResult = await rescanStagingDir(stagingDir, defaultLanguage);
+
+      res.json({ ...scanResult, files: extraction.files });
     })
   );
 

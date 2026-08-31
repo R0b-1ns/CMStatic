@@ -57,6 +57,11 @@ const AdminApi = (() => {
       request(`/projects/${encodeURIComponent(slug)}/history/${encodeURIComponent(filename)}/rollback`, {
         method: 'POST',
       }),
+    extractWithAi: (stagingId, defaultLanguage) =>
+      request(`/projects/${encodeURIComponent(stagingId)}/extract`, {
+        method: 'POST',
+        body: JSON.stringify({ defaultLanguage }),
+      }),
     exportUrl: (slug) => `/api/admin/projects/${encodeURIComponent(slug)}/export`,
   };
 })();

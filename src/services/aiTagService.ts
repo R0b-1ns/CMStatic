@@ -66,7 +66,13 @@ function describeApiError(err: unknown): string {
 
 async function extractOneFile(stagingDir: string, relFile: string, apiKey: string): Promise<ExtractFileResult> {
   const filePath = path.join(stagingDir, relFile);
-  const original = await fs.readFile(filePath, 'utf-8');
+
+  let original: string;
+  try {
+    original = await fs.readFile(filePath, 'utf-8');
+  } catch {
+    return { file: relFile, status: 'error', error: 'Could not read file' };
+  }
 
   let rawResponse: string;
   try {

@@ -82,6 +82,19 @@ describe('extractTagsInStaging', () => {
     expect(await fs.readFile(path.join(stagingDir, 'b.html'), 'utf-8')).toBe('<h1 data-edit="b.title">B</h1>');
   });
 
+  it('records a per-file error without stopping the batch when a listed file is missing on disk', async () => {
+    await fs.writeFile(path.join(stagingDir, 'b.html'), '<h1>B</h1>', 'utf-8');
+    vi.mocked(extractTags).mockResolvedValue('<h1 data-edit="b.title">B</h1>');
+
+    const result = await extractTagsInStaging(stagingDir, ['missing.html', 'b.html'], 'fake-key');
+
+    expect(result.files).toEqual([
+      { file: 'missing.html', status: 'error', error: expect.any(String) },
+      { file: 'b.html', status: 'ok' },
+    ]);
+    expect(await fs.readFile(path.join(stagingDir, 'b.html'), 'utf-8')).toBe('<h1 data-edit="b.title">B</h1>');
+  });
+
   it('reports a rate-limit error distinctly', async () => {
     await fs.writeFile(path.join(stagingDir, 'index.html'), '<h1>Bienvenue</h1>', 'utf-8');
     vi.mocked(extractTags).mockRejectedValue(Object.assign(new Error('too many requests'), { status: 429 }));

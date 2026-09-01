@@ -25,6 +25,21 @@ describe('EXTRACTION_SYSTEM_PROMPT', () => {
     expect(EXTRACTION_SYSTEM_PROMPT).toContain('data-edit');
     expect(EXTRACTION_SYSTEM_PROMPT).toContain('data-edit-img');
   });
+
+  it('tells the model to be exhaustive about short static labels, not just long-form text', () => {
+    expect(EXTRACTION_SYSTEM_PROMPT).toMatch(/short/i);
+    expect(EXTRACTION_SYSTEM_PROMPT).toMatch(/label/i);
+  });
+
+  it('tells the model not to tag custom elements or third-party component wrappers', () => {
+    expect(EXTRACTION_SYSTEM_PROMPT).toMatch(/custom element/i);
+    expect(EXTRACTION_SYSTEM_PROMPT).toContain('component-from-global-scope');
+  });
+
+  it('tells the model not to tag templated/binding expressions like {{ shareLabel }}', () => {
+    expect(EXTRACTION_SYSTEM_PROMPT).toContain('{{ someVariable }}');
+    expect(EXTRACTION_SYSTEM_PROMPT).toMatch(/rule 5/i);
+  });
 });
 
 describe('extractTagsInStaging', () => {

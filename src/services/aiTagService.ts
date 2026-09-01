@@ -9,7 +9,7 @@ Your task: add \`data-edit\` and \`data-edit-img\` attributes to the HTML file p
 
 RULES:
 
-1. Text elements: add \`data-edit="<key>"\` to any element whose visible text a non-technical client should be able to edit directly (headings, paragraphs, button labels, link text, short blurbs). Use the element's own existing text — do not translate or rewrite it.
+1. Text elements: add \`data-edit="<key>"\` to any element whose visible text a non-technical client should be able to edit directly (headings, paragraphs, button labels, link text, short blurbs). Use the element's own existing text — do not translate or rewrite it. Be exhaustive about short static labels too, not just long-form text: field captions that sit next to a value (e.g. "EMAIL", "PHONE", "INSTAGRAM" before a contact value), section eyebrows, and badge/pill text are all real content a client would want to edit. Do not skip a text node just because it is short, all-caps, or reads like a UI caption rather than a full sentence.
 
 2. Image elements: add \`data-edit-img="<key>"\` to:
    - any \`<img>\` tag whose image a client should be able to replace, OR
@@ -22,6 +22,8 @@ RULES:
    - Do not mark \`<script>\`, \`<style>\`, \`<meta>\`, \`<title>\`, or purely structural/layout wrapper elements with no direct text of their own.
    - Do not mark purely decorative images (icons, dividers) unless they are genuinely content a client would want to swap (a logo, a hero photo, a team photo) — use judgment.
    - For a \`<nav>\`, don't tag the whole block as one — if each link's label should be independently editable, mark each link's text individually with its own distinct key.
+   - Do not tag a custom element (any tag name containing a hyphen, e.g. \`<x-import>\`, \`<x-widget>\`) or anything nested inside one, and do not tag an element carrying a \`component-from-global-scope\` (or similar third-party-component) attribute. These are rendered by an external JS bundle that can replace or regenerate the node at runtime, silently breaking the edit binding — leave that content untagged rather than mark something that will not actually work.
+   - Do not tag an element whose visible text is, or contains, a templating/binding expression such as \`{{ someVariable }}\` (mustache/handlebars-style, or any similar \`{{ }}\`/\`{% %}\` syntax). That is not static content — it is a placeholder the page's own JavaScript fills in at runtime from component state, so overwriting it would either get silently replaced again on the next render or require you to also edit the surrounding \`<script>\` to keep it consistent, which rule 5 forbids. Leave it untagged even if it looks like an obvious editable label (e.g. a button whose only content is \`{{ shareLabel }}\`).
 
 5. Do not change any attribute other than adding \`data-edit\`/\`data-edit-img\`. Do not change tag structure, class names, ids, or any existing attribute. Do not touch the visible text content of any element.
 

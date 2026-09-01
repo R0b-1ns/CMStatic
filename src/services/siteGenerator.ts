@@ -6,7 +6,22 @@ import { SHARED_IMAGE_KEY } from '../config/constants';
 import { readStateLiteral, escapeRegex } from './stateBindingService';
 
 function escapeJsStringLiteral(s: string, quote: string): string {
-  const escaped = s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n');
+  const escaped = s
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    // Neutralize `<` so a value containing `</script>` can never prematurely
+    // close the surrounding <script type="text/x-dc"> element when cheerio
+    // serializes this text back out raw (cheerio does not HTML-entity-encode
+    // script element text, matching browser <script> parsing semantics).
+    // \x3c is a standard JS string hex escape that decodes back to '<' at
+    // runtime, so the resulting JS string value is unaffected.
+    .replace(/</g, '\\x3c')
+    // U+2028/U+2029 are illegal unescaped inside a JS string literal in some
+    // parsing contexts; escape them defensively too. Written as \u escapes
+    // (not raw characters) since a literal U+2028/U+2029 inside a regex
+    // literal is itself treated as a line terminator and breaks the source.
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
   return escaped.split(quote).join(`\\${quote}`);
 }
 

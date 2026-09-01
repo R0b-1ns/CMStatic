@@ -93,6 +93,20 @@ class Component extends DCLogic {
     expect(result).not.toContain('data-edit-state');
     expect(result).not.toContain('data-edit=');
   });
+
+  it('neutralizes a </script> breakout attempt in the patched value instead of injecting a raw closing tag', () => {
+    const malicious = "</script><script>alert(1)</script>";
+    const content = { 'dynamic.share-label': { fr: malicious } };
+    const result = renderHtmlForLanguage(stateBoundHtml, content, 'fr', 'fr');
+
+    // The dangerous raw sequence must never appear anywhere in the output,
+    // whether from the script literal or from the button's own text node.
+    expect(result).not.toContain('</script><script>');
+    // The script literal must instead carry the escaped, XSS-safe form
+    // (only `<` needs escaping to prevent a closing-tag match; `\x3c`
+    // decodes back to '<' at JS runtime, so the string value round-trips).
+    expect(result).toContain("shareLabel: '\\x3c/script>\\x3cscript>alert(1)\\x3c/script>'");
+  });
 });
 
 describe('generateSite', () => {

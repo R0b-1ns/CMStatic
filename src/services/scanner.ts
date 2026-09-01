@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import type { ContentMap } from '../types/project';
 import { SHARED_IMAGE_KEY } from '../config/constants';
+import { readStateLiteral } from './stateBindingService';
 
 const BACKGROUND_IMAGE_URL_RE = /background-image:\s*url\((['"]?)([^)'"]*)\1\)/i;
 
@@ -29,7 +30,9 @@ export function scanHtml(html: string, defaultLanguage: string): ScanResult {
     const key = $(el).attr('data-edit');
     if (!key) return;
     textKeys.push(key);
-    content[key] = { [defaultLanguage]: $(el).text().trim() };
+    const stateKey = $(el).attr('data-edit-state');
+    const value = stateKey ? (readStateLiteral($, stateKey)?.literal ?? '') : $(el).text().trim();
+    content[key] = { [defaultLanguage]: value };
   });
 
   $('[data-edit-img]').each((_, el) => {

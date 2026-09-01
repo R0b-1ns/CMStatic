@@ -35,4 +35,25 @@ describe('scanHtml', () => {
     expect(result.content['hero.title']).toEqual({ fr: 'Bienvenue' });
     expect(result.content['about.image']).toEqual({ shared: 'about.jpg' });
   });
+
+  it('seeds a data-edit-state field from the linked script literal, not the {{ }} placeholder text', () => {
+    const html = `<html><body>
+      <button data-edit="dynamic.share-label" data-edit-state="shareLabel">{{ shareLabel }}</button>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { shareLabel: 'Share this card' };
+}
+      </script>
+    </body></html>`;
+    const result = scanHtml(html, 'fr');
+    expect(result.content['dynamic.share-label']).toEqual({ fr: 'Share this card' });
+  });
+
+  it('seeds an empty string when the linked script literal cannot be found', () => {
+    const html = `<html><body>
+      <button data-edit="dynamic.share-label" data-edit-state="shareLabel">{{ shareLabel }}</button>
+    </body></html>`;
+    const result = scanHtml(html, 'fr');
+    expect(result.content['dynamic.share-label']).toEqual({ fr: '' });
+  });
 });

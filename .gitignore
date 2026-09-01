@@ -8,3 +8,4 @@ projects/*
 /backups/
 .env
 *.log
+.worktrees/

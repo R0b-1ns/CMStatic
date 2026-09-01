@@ -66,3 +66,121 @@ class Component extends DCLogic {
     expect(readStateLiteral($, 'telegramUrl')).toBeNull();
   });
 });
+
+import { tagStateBoundText } from '../../src/services/stateBindingService';
+
+describe('tagStateBoundText', () => {
+  const goldenHtml = `<html><body>
+    <x-dc>
+      <button type="button" onclick="{{ share }}">
+        {{ shareLabel }}
+      </button>
+    </x-dc>
+    <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { clock: '', shareLabel: 'Share this card' };
+  renderVals() {
+    return {
+      clock: this.state.clock,
+      shareLabel: this.state.shareLabel,
+      share: async () => {
+        this.setState({ shareLabel: 'Link copied' });
+        setTimeout(() => this.setState({ shareLabel: 'Share this card' }), 2000);
+      }
+    };
+  }
+}
+    </script>
+  </body></html>`;
+
+  it('tags the element rendering a plain-string state default', () => {
+    const $ = cheerio.load(tagStateBoundText(goldenHtml));
+    const button = $('button');
+    expect(button.attr('data-edit')).toBe('dynamic.share-label');
+    expect(button.attr('data-edit-state')).toBe('shareLabel');
+  });
+
+  it('does not modify the script content or the placeholder text', () => {
+    const result = tagStateBoundText(goldenHtml);
+    expect(result).toContain("shareLabel: 'Share this card'");
+    expect(result).toContain('{{ shareLabel }}');
+  });
+
+  it('skips a state key whose default is a computed expression, not a literal', () => {
+    const html = `<html><body>
+      <span>{{ telegramUrl }}</span>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { telegramUrl: 'https://t.me/' + 'x' };
+  renderVals() {
+    return { telegramUrl: this.state.telegramUrl };
+  }
+}
+      </script>
+    </body></html>`;
+    expect(tagStateBoundText(html)).not.toContain('data-edit=');
+  });
+
+  it('skips a key that renderVals does not pass through unchanged', () => {
+    const html = `<html><body>
+      <span>{{ label }}</span>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { label: 'Default' };
+  renderVals() {
+    return { label: this.state.sharing ? 'A' : 'B' };
+  }
+}
+      </script>
+    </body></html>`;
+    expect(tagStateBoundText(html)).not.toContain('data-edit=');
+  });
+
+  it('skips a key whose placeholder appears more than once in the body', () => {
+    const html = `<html><body>
+      <span>{{ label }}</span>
+      <span>{{ label }}</span>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { label: 'Default' };
+  renderVals() {
+    return { label: this.state.label };
+  }
+}
+      </script>
+    </body></html>`;
+    expect(tagStateBoundText(html)).not.toContain('data-edit=');
+  });
+
+  it('skips an element nested inside a custom element', () => {
+    const html = `<html><body>
+      <x-widget><span>{{ label }}</span></x-widget>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { label: 'Default' };
+  renderVals() {
+    return { label: this.state.label };
+  }
+}
+      </script>
+    </body></html>`;
+    expect(tagStateBoundText(html)).not.toContain('data-edit=');
+  });
+
+  it('appends a numeric suffix when the generated key collides with an existing data-edit', () => {
+    const html = `<html><body>
+      <h1 data-edit="dynamic.share-label">Already used</h1>
+      <button>{{ shareLabel }}</button>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { shareLabel: 'Share this card' };
+  renderVals() {
+    return { shareLabel: this.state.shareLabel };
+  }
+}
+      </script>
+    </body></html>`;
+    const $ = cheerio.load(tagStateBoundText(html));
+    expect($('button').attr('data-edit')).toBe('dynamic.share-label-2');
+  });
+});

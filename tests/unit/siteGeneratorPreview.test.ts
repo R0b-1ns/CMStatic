@@ -57,3 +57,26 @@ describe('renderPreviewHtml', () => {
     expect(result).toContain('src="placeholder.jpg"');
   });
 });
+
+describe('renderPreviewHtml: state-bound text', () => {
+  const stateBoundHtml = `<html><body>
+    <button data-edit="dynamic.share-label" data-edit-state="shareLabel">{{ shareLabel }}</button>
+    <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { shareLabel: 'Share this card' };
+  renderVals() {
+    return { shareLabel: this.state.shareLabel };
+  }
+}
+    </script>
+  </body></html>`;
+
+  it('patches the script default but keeps data-edit and strips data-edit-state', () => {
+    const stateContent = { 'dynamic.share-label': { fr: 'Partager cette carte' } };
+    const result = renderPreviewHtml(stateBoundHtml, stateContent, 'fr', 'fr', '/api/edit/x/preview/fr');
+
+    expect(result).toContain("shareLabel: 'Partager cette carte'");
+    expect(result).toContain('data-edit="dynamic.share-label"');
+    expect(result).not.toContain('data-edit-state');
+  });
+});

@@ -54,6 +54,47 @@ describe('renderHtmlForLanguage', () => {
   });
 });
 
+describe('renderHtmlForLanguage: state-bound text', () => {
+  const stateBoundHtml = `<html><body>
+    <button data-edit="dynamic.share-label" data-edit-state="shareLabel">{{ shareLabel }}</button>
+    <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { shareLabel: 'Share this card' };
+  renderVals() {
+    return {
+      shareLabel: this.state.shareLabel,
+      share: async () => {
+        this.setState({ shareLabel: 'Link copied' });
+        setTimeout(() => this.setState({ shareLabel: 'Share this card' }), 2000);
+      }
+    };
+  }
+}
+    </script>
+  </body></html>`;
+
+  it('patches both the state initializer and a same-literal reset call, and strips data-edit-state', () => {
+    const content = { 'dynamic.share-label': { fr: 'Partager cette carte' } };
+    const result = renderHtmlForLanguage(stateBoundHtml, content, 'fr', 'fr');
+
+    expect((result.match(/shareLabel: 'Partager cette carte'/g) ?? []).length).toBe(2);
+    expect(result).not.toContain('Share this card');
+    expect(result).toContain('Link copied');
+    expect(result).not.toContain('data-edit-state');
+    expect(result).not.toContain('data-edit=');
+  });
+
+  it('still applies the plain text substitution and strips data-edit-state when the linked script key cannot be found', () => {
+    const html = `<button data-edit="dynamic.share-label" data-edit-state="missingKey">{{ shareLabel }}</button>`;
+    const content = { 'dynamic.share-label': { fr: 'Partager cette carte' } };
+    const result = renderHtmlForLanguage(html, content, 'fr', 'fr');
+
+    expect(result).toContain('Partager cette carte');
+    expect(result).not.toContain('data-edit-state');
+    expect(result).not.toContain('data-edit=');
+  });
+});
+
 describe('generateSite', () => {
   let sourceDir: string;
   let outParent: string;
@@ -160,5 +201,39 @@ describe('generateSite', () => {
     const $en = cheerio.load(enAboutHtml);
     expect($en('nav[data-cmstatic-lang-switcher] a[href="/about.html"]').length).toBe(1);
     expect($en('nav[data-cmstatic-lang-switcher] a[href="/en/about.html"]').length).toBe(1);
+  });
+
+  it('patches the state-bound script independently per language', async () => {
+    await fs.writeFile(
+      path.join(sourceDir, 'index.html'),
+      `<html><body>
+        <h1 data-edit="hero.title">placeholder</h1>
+        <button data-edit="dynamic.share-label" data-edit-state="shareLabel">{{ shareLabel }}</button>
+        <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { shareLabel: 'Share this card' };
+  renderVals() { return { shareLabel: this.state.shareLabel }; }
+}
+        </script>
+      </body></html>`,
+      'utf-8'
+    );
+
+    await generateSite({
+      sourceDir,
+      outDir,
+      content: {
+        'hero.title': { fr: 'Bienvenue', en: 'Welcome' },
+        'dynamic.share-label': { fr: 'Partager', en: 'Share' },
+      },
+      languages: ['fr', 'en'],
+      defaultLanguage: 'fr',
+    });
+
+    const frHtml = await fs.readFile(path.join(outDir, 'index.html'), 'utf-8');
+    expect(frHtml).toContain("shareLabel: 'Partager'");
+
+    const enHtml = await fs.readFile(path.join(outDir, 'en', 'index.html'), 'utf-8');
+    expect(enHtml).toContain("shareLabel: 'Share'");
   });
 });

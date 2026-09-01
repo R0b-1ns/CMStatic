@@ -3,6 +3,26 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ContentMap, LangCode } from '../types/project';
 import { SHARED_IMAGE_KEY } from '../config/constants';
+import { readStateLiteral, escapeRegex } from './stateBindingService';
+
+function escapeJsStringLiteral(s: string, quote: string): string {
+  const escaped = s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n');
+  return escaped.split(quote).join(`\\${quote}`);
+}
+
+function patchStateBoundScript($: ReturnType<typeof cheerio.load>, jsKey: string, newValue: string): void {
+  const match = readStateLiteral($, jsKey);
+  if (!match) return;
+
+  const script = $('script[type="text/x-dc"]').eq(match.scriptIndex);
+  const scriptText = script.text();
+  const pattern = new RegExp(`(${escapeRegex(jsKey)}\\s*:\\s*)(['"])${escapeRegex(match.literal)}\\2`, 'g');
+  const patched = scriptText.replace(
+    pattern,
+    (_full, prefix: string, quote: string) => `${prefix}${quote}${escapeJsStringLiteral(newValue, quote)}${quote}`
+  );
+  script.text(patched);
+}
 
 // Editor-only scripts (e.g. the future editable.js) are never present in
 // source/ HTML — they are injected client-side into a preview iframe only —
@@ -17,17 +37,23 @@ export function renderHtmlForLanguage(
 
   $('[data-edit]').each((_, el) => {
     const key = $(el).attr('data-edit');
+    const stateKey = $(el).attr('data-edit-state');
     if (!key) return;
     if (!(key in content)) {
       // Key entirely absent from content (e.g. new markup added after the
       // initial scan): leave the existing text untouched, just strip the
       // attribute. Never blank an element for a key we know nothing about.
       $(el).removeAttr('data-edit');
+      if (stateKey) $(el).removeAttr('data-edit-state');
       return;
     }
     const entry = content[key];
     const value = entry[lang] || entry[defaultLanguage] || '';
     $(el).text(value);
+    if (stateKey) {
+      patchStateBoundScript($, stateKey, value);
+      $(el).removeAttr('data-edit-state');
+    }
     $(el).removeAttr('data-edit');
   });
 
@@ -193,10 +219,18 @@ export function renderPreviewHtml(
 
   $('[data-edit]').each((_, el) => {
     const key = $(el).attr('data-edit');
-    if (!key || !(key in content)) return;
+    const stateKey = $(el).attr('data-edit-state');
+    if (!key || !(key in content)) {
+      if (stateKey) $(el).removeAttr('data-edit-state');
+      return;
+    }
     const entry = content[key];
     const value = entry[lang] || entry[defaultLanguage] || '';
     $(el).text(value);
+    if (stateKey) {
+      patchStateBoundScript($, stateKey, value);
+      $(el).removeAttr('data-edit-state');
+    }
   });
 
   $('[data-edit-img]').each((_, el) => {

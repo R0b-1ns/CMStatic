@@ -82,6 +82,19 @@ class Component extends DCLogic {
     expect(extractedFile).toContain('data-edit-state="shareLabel"');
   });
 
+  it('leaves an HTML file with no state-bound text byte-identical to what was uploaded', async () => {
+    // Deliberately non-normalized markup: uppercase tag, unquoted attribute,
+    // unclosed <p>. A cheerio round-trip would rewrite all of these.
+    const original = '<html><body><DIV CLASS=x>Bonjour<p data-edit="t">Salut</body></html>';
+    const zip = new AdmZip();
+    zip.addFile('index.html', Buffer.from(original));
+
+    const result = await scanUploadedZip(zip.toBuffer(), 'fr', stagingRoot);
+
+    const extractedFile = await fs.readFile(path.join(stagingRoot, result.stagingId, 'index.html'), 'utf-8');
+    expect(extractedFile).toBe(original);
+  });
+
   it('merges keys across multiple HTML files without duplicating key names', async () => {
     const zip = new AdmZip();
     zip.addFile('a.html', Buffer.from('<img data-edit-img="logo" src="logo.png" />'));

@@ -31,7 +31,7 @@ export function scanHtml(html: string, defaultLanguage: string): ScanResult {
     if (!key) return;
     textKeys.push(key);
     const stateKey = $(el).attr('data-edit-state');
-    const value = stateKey ? (readStateLiteral($, stateKey)?.literal ?? '') : $(el).text().trim();
+    const value = stateKey ? (readStateLiteral($, stateKey)?.value ?? '') : $(el).text().trim();
     content[key] = { [defaultLanguage]: value };
   });
 

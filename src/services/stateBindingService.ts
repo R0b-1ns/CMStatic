@@ -41,15 +41,42 @@ export function extractBlockAfter(text: string, marker: RegExp): string | null {
   return extractBalancedBraceBlock(text, openBraceIndex);
 }
 
-function extractStringLiteral(objectBlock: string, key: string): { literal: string } | null {
+/**
+ * Decode a raw JS string-literal body (the source text between the quotes)
+ * into the actual runtime string value. Mirrors JS's own escape rules,
+ * including its fallback of "unknown escape → the escaped character itself"
+ * (so `\'` → `'`, `\\` → `\`, `\q` → `q`).
+ */
+function decodeJsStringLiteral(raw: string): string {
+  return raw.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, (_m, esc: string) => {
+    if (esc[0] === 'u') return String.fromCharCode(parseInt(esc.slice(1), 16));
+    if (esc[0] === 'x') return String.fromCharCode(parseInt(esc.slice(1), 16));
+    switch (esc) {
+      case 'n': return '\n';
+      case 'r': return '\r';
+      case 't': return '\t';
+      case 'b': return '\b';
+      case 'f': return '\f';
+      case 'v': return '\v';
+      case '0': return '\0';
+      default: return esc; // covers \\, \', \", \`, and any other escaped char — JS's own fallback rule
+    }
+  });
+}
+
+function extractStringLiteral(objectBlock: string, key: string): { literal: string; value: string } | null {
   const re = new RegExp(`\\b${escapeRegex(key)}\\s*:\\s*(['"])((?:(?!\\1)[^\\\\]|\\\\.)*)\\1\\s*(?=,|\\})`);
   const match = re.exec(objectBlock);
-  return match ? { literal: match[2] } : null;
+  if (!match) return null;
+  return { literal: match[2], value: decodeJsStringLiteral(match[2]) };
 }
 
 export interface StateLiteralMatch {
   scriptIndex: number;
+  /** Raw source text between the quotes, escapes intact — for regex-matching the script source. */
   literal: string;
+  /** Decoded runtime value of the literal — for seeding CMS content. */
+  value: string;
 }
 
 export function readStateLiteral($: cheerio.CheerioAPI, key: string): StateLiteralMatch | null {
@@ -65,7 +92,7 @@ export function readStateLiteral($: cheerio.CheerioAPI, key: string): StateLiter
     const found = extractStringLiteral(stateBlock, key);
     if (!found) return;
 
-    matches.push({ scriptIndex: i, literal: found.literal });
+    matches.push({ scriptIndex: i, literal: found.literal, value: found.value });
   });
 
   return matches.length === 1 ? matches[0] : null;
@@ -94,6 +121,7 @@ function toKebabCase(camel: string): string {
 
 export function tagStateBoundText(html: string): string {
   const $ = cheerio.load(html);
+  let taggedCount = 0;
   const existingKeys = new Set<string>(
     $('[data-edit]')
       .map((_, el) => $(el).attr('data-edit'))
@@ -112,6 +140,11 @@ export function tagStateBoundText(html: string): string {
     let match: RegExpExecArray | null;
     while ((match = literalRe.exec(stateBlock)) !== null) {
       const key = match[1];
+      const literalValue = match[3];
+      // An empty default is a strong signal the value is runtime-computed
+      // (e.g. a ticking `clock: ''`), never a static CMS field. Publishing
+      // such a key would blank the element on every render.
+      if (literalValue === '') continue;
       if (!isPassthroughInRenderVals(scriptText, key)) continue;
 
       const placeholderRe = new RegExp(`^\\{\\{\\s*${escapeRegex(key)}\\s*\\}\\}$`);
@@ -126,6 +159,10 @@ export function tagStateBoundText(html: string): string {
       const target = candidates.eq(0);
       if (target.attr('data-edit-state')) continue;
       if (isCustomElementOrInsideOne(target)) continue;
+      // Never tag what the reader will later refuse: `readStateLiteral` requires
+      // the key to resolve in exactly one script, so an ambiguous key would
+      // produce a permanently dead CMS field (empty seed, no-op patch).
+      if (!readStateLiteral($, key)) continue;
 
       let generatedKey = `dynamic.${toKebabCase(key)}`;
       let suffix = 2;
@@ -137,8 +174,14 @@ export function tagStateBoundText(html: string): string {
 
       target.attr('data-edit', generatedKey);
       target.attr('data-edit-state', key);
+      taggedCount++;
     }
   });
+
+  // Nothing eligible: return the caller's exact input rather than cheerio's
+  // re-serialization, so a document with no state-bound text is a true no-op
+  // and staged source/ stays byte-identical to what was uploaded.
+  if (taggedCount === 0) return html;
 
   return $.html();
 }

@@ -8,7 +8,9 @@ import { readStateLiteral, escapeRegex } from './stateBindingService';
 function escapeJsStringLiteral(s: string, quote: string): string {
   const escaped = s
     .replace(/\\/g, '\\\\')
-    .replace(/\r?\n/g, '\\n')
+    // A lone CR is a JS LineTerminator too: leaving it raw inside a string
+    // literal breaks the enclosing <script type="text/x-dc"> block's syntax.
+    .replace(/\r\n|\r|\n/g, '\\n')
     // Neutralize `<` so a value containing `</script>` can never prematurely
     // close the surrounding <script type="text/x-dc"> element when cheerio
     // serializes this text back out raw (cheerio does not HTML-entity-encode
@@ -31,7 +33,9 @@ function patchStateBoundScript($: ReturnType<typeof cheerio.load>, jsKey: string
 
   const script = $('script[type="text/x-dc"]').eq(match.scriptIndex);
   const scriptText = script.text();
-  const pattern = new RegExp(`(${escapeRegex(jsKey)}\\s*:\\s*)(['"])${escapeRegex(match.literal)}\\2`, 'g');
+  // `\b` mirrors readStateLiteral's own anchoring, so the patcher can never
+  // rewrite a longer identifier that merely ends with this key's name.
+  const pattern = new RegExp(`(\\b${escapeRegex(jsKey)}\\s*:\\s*)(['"])${escapeRegex(match.literal)}\\2`, 'g');
   const patched = scriptText.replace(
     pattern,
     (_full, prefix: string, quote: string) => `${prefix}${quote}${escapeJsStringLiteral(newValue, quote)}${quote}`

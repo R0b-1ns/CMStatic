@@ -107,6 +107,32 @@ class Component extends DCLogic {
     // decodes back to '<' at JS runtime, so the string value round-trips).
     expect(result).toContain("shareLabel: '\\x3c/script>\\x3cscript>alert(1)\\x3c/script>'");
   });
+
+  it('escapes a lone carriage return in the patched value instead of emitting a raw line terminator', () => {
+    const content = { 'dynamic.share-label': { fr: 'a\rb' } };
+    const result = renderHtmlForLanguage(stateBoundHtml, content, 'fr', 'fr');
+    const scriptText = cheerio.load(result)('script[type="text/x-dc"]').text();
+
+    // A bare CR is a JS LineTerminator: unescaped, it breaks the whole block.
+    expect(scriptText).toContain("shareLabel: 'a\\nb'");
+    expect(scriptText).not.toContain('\r');
+  });
+
+  it('does not patch a longer identifier that merely ends with the state key name', () => {
+    const html = `<html><body>
+    <button data-edit="dynamic.share-label" data-edit-state="shareLabel">{{ shareLabel }}</button>
+    <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { shareLabel: 'Share this card', myshareLabel: 'Share this card' };
+}
+    </script>
+  </body></html>`;
+    const content = { 'dynamic.share-label': { fr: 'Partager cette carte' } };
+    const result = renderHtmlForLanguage(html, content, 'fr', 'fr');
+
+    expect(result).toContain("shareLabel: 'Partager cette carte'");
+    expect(result).toContain("myshareLabel: 'Share this card'");
+  });
 });
 
 describe('generateSite', () => {

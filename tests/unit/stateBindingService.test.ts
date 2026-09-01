@@ -26,7 +26,41 @@ function loadFixture(scriptBody: string) {
 describe('readStateLiteral', () => {
   it('finds the literal default for a state key inside a DCLogic script', () => {
     const $ = loadFixture(DC_SCRIPT);
-    expect(readStateLiteral($, 'shareLabel')).toEqual({ scriptIndex: 0, literal: 'Share this card' });
+    expect(readStateLiteral($, 'shareLabel')).toEqual({
+      scriptIndex: 0,
+      literal: 'Share this card',
+      value: 'Share this card',
+    });
+  });
+
+  it('returns the raw source literal and the decoded value for an escaped apostrophe', () => {
+    const $ = cheerio.load(`
+      <html><body>
+        <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { msg: 'It\\'s here' };
+}
+        </script>
+      </body></html>
+    `);
+    expect(readStateLiteral($, 'msg')).toEqual({
+      scriptIndex: 0,
+      literal: "It\\'s here",
+      value: "It's here",
+    });
+  });
+
+  it('reads a double-quoted literal with no escapes identically as literal and value', () => {
+    const $ = cheerio.load(`
+      <html><body>
+        <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { msg: "hello" };
+}
+        </script>
+      </body></html>
+    `);
+    expect(readStateLiteral($, 'msg')).toEqual({ scriptIndex: 0, literal: 'hello', value: 'hello' });
   });
 
   it('returns null when the key is not present in any state object', () => {
@@ -165,6 +199,67 @@ class Component extends DCLogic {
       </script>
     </body></html>`;
     expect(tagStateBoundText(html)).not.toContain('data-edit=');
+  });
+
+  it('skips a foreign custom element nested inside the trusted <x-dc> wrapper', () => {
+    const html = `<html><body>
+      <x-dc><x-import><span>{{ label }}</span></x-import></x-dc>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { label: 'Default' };
+  renderVals() {
+    return { label: this.state.label };
+  }
+}
+      </script>
+    </body></html>`;
+    expect(tagStateBoundText(html)).not.toContain('data-edit=');
+  });
+
+  it('skips a key declared in two scripts, which readStateLiteral would later refuse as ambiguous', () => {
+    const html = `<html><body>
+      <span>{{ label }}</span>
+      <script type="text/x-dc">
+class A extends DCLogic {
+  state = { label: 'X' };
+  renderVals() {
+    return { label: this.state.label };
+  }
+}
+      </script>
+      <script type="text/x-dc">
+class B extends DCLogic {
+  state = { label: 'Y' };
+  renderVals() {
+    return { label: this.state.label };
+  }
+}
+      </script>
+    </body></html>`;
+    expect(tagStateBoundText(html)).not.toContain('data-edit=');
+  });
+
+  it('skips a state key whose default is an empty string (runtime-computed, not editable)', () => {
+    const html = `<html><body>
+      <span id="clock">{{ clock }}</span>
+      <button>{{ shareLabel }}</button>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { clock: '', shareLabel: 'Share this card' };
+  renderVals() {
+    return {
+      clock: this.state.clock,
+      shareLabel: this.state.shareLabel,
+    };
+  }
+}
+      </script>
+    </body></html>`;
+    const $ = cheerio.load(tagStateBoundText(html));
+    expect($('#clock').attr('data-edit')).toBeUndefined();
+    expect($('#clock').attr('data-edit-state')).toBeUndefined();
+    expect($('button').attr('data-edit')).toBe('dynamic.share-label');
+    expect($('button').attr('data-edit-state')).toBe('shareLabel');
   });
 
   it('appends a numeric suffix when the generated key collides with an existing data-edit', () => {

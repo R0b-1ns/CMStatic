@@ -19,6 +19,15 @@ rewriting the surrounding script — see the aiTagService.ts commit from
 2026-09-01), so this content is permanently stuck at its build-time default,
 with no path to client editability.
 
+Runtime assumption (unverified here): this design assumes the x-dc/DCLogic
+runtime re-renders `{{ key }}` bindings from live component state on each
+render — not from a one-shot text substitution at mount — because publishing
+replaces the literal `{{ key }}` placeholder text with the real value via
+`$(el).text(value)` while also patching the state literal. `support.js` is not
+present in this repo, so no automated test here covers that assumption; under
+one-shot substitution the initial render would still be correct by
+coincidence, but any *dynamic* re-render would behave differently than assumed.
+
 Real-world weight: the user's pipeline is Claude Design → zip → CMStatic for
 the large majority of projects, so this format-specific gap is worth
 dedicated engineering rather than a generic (and, as tested, unreliable)

@@ -124,7 +124,13 @@ export async function scanUploadedZip(
   for (const relFile of htmlFiles) {
     const filePath = path.join(stagingDir, relFile);
     const html = await fs.readFile(filePath, 'utf-8');
-    await fs.writeFile(filePath, tagStateBoundText(html), 'utf-8');
+    const tagged = tagStateBoundText(html);
+    // Only rewrite when something was actually tagged: tagStateBoundText
+    // round-trips through cheerio, which would otherwise reformat every
+    // uploaded HTML file and make source/ diverge from what was uploaded.
+    if (tagged !== html) {
+      await fs.writeFile(filePath, tagged, 'utf-8');
+    }
   }
 
   const scanResult = await rescanStagingDir(stagingDir, defaultLanguage);

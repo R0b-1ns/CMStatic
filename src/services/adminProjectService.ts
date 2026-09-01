@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { scanHtml, type ScanResult } from './scanner';
+import { tagStateBoundText } from './stateBindingService';
 import type { ContentMap } from '../types/project';
 import { slugify } from '../utils/slugify';
 import { getProjectDir, projectExists, readConfig, readContent, writeConfig, writeContent } from './projectStore';
@@ -118,6 +119,14 @@ export async function scanUploadedZip(
   }
 
   await ensureIndexHtml(stagingDir, await walkHtmlFiles(stagingDir));
+
+  const htmlFiles = await walkHtmlFiles(stagingDir);
+  for (const relFile of htmlFiles) {
+    const filePath = path.join(stagingDir, relFile);
+    const html = await fs.readFile(filePath, 'utf-8');
+    await fs.writeFile(filePath, tagStateBoundText(html), 'utf-8');
+  }
+
   const scanResult = await rescanStagingDir(stagingDir, defaultLanguage);
 
   return { stagingId, ...scanResult };

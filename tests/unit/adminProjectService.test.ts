@@ -54,6 +54,34 @@ describe('scanUploadedZip', () => {
     expect(extractedFile).toContain('data-edit="hero.title"');
   });
 
+  it('tags and seeds a state-bound {{ key }} from a DCLogic component during scan', async () => {
+    const zip = new AdmZip();
+    zip.addFile(
+      'index.html',
+      Buffer.from(`<html><body>
+      <button>{{ shareLabel }}</button>
+      <script type="text/x-dc">
+class Component extends DCLogic {
+  state = { shareLabel: 'Share this card' };
+  renderVals() {
+    return { shareLabel: this.state.shareLabel };
+  }
+}
+      </script>
+    </body></html>`)
+    );
+    const zipBuffer = zip.toBuffer();
+
+    const result = await scanUploadedZip(zipBuffer, 'fr', stagingRoot);
+
+    expect(result.textKeys).toContain('dynamic.share-label');
+    expect(result.content['dynamic.share-label']).toEqual({ fr: 'Share this card' });
+
+    const extractedFile = await fs.readFile(path.join(stagingRoot, result.stagingId, 'index.html'), 'utf-8');
+    expect(extractedFile).toContain('data-edit="dynamic.share-label"');
+    expect(extractedFile).toContain('data-edit-state="shareLabel"');
+  });
+
   it('merges keys across multiple HTML files without duplicating key names', async () => {
     const zip = new AdmZip();
     zip.addFile('a.html', Buffer.from('<img data-edit-img="logo" src="logo.png" />'));
